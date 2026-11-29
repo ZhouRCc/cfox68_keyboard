@@ -17,95 +17,39 @@
 	#define Delay_GetAutoreload()	(SysTick->LOAD)
 #endif
 
-static uint16_t fac_us = 0;
-static uint32_t fac_ms = 0;
+/* TIM7 以 1 MHz 向上计数，每个计数就是 1 us。SysTick 则向下计数。 */
+static uint32_t ticks_per_us = 1U;
 
-/*初始化*/
 void delay_init(void)
 {
-#if	(!Timebase_Source_is_SysTick)
-	fac_ms = 1000000;				//作为时基的计数器时钟频率在HAL_InitTick()中被设为了1MHz
-	fac_us = fac_ms / 1000;
-#else
-	fac_ms = SystemCoreClock / 1000;
-	fac_us = fac_ms / 1000;
+#if Timebase_Source_is_SysTick
+    ticks_per_us = SystemCoreClock / 1000000U;
 #endif
 }
 
-/*微秒级延时*/
 void delay_us(uint32_t nus)
 {
-	uint32_t ticks = 0;
-	uint32_t told = 0;
-	uint32_t tnow = 0;
-	uint32_t tcnt = 0;
-	uint32_t reload = 0;
-
-	reload = Delay_GetAutoreload();
-
-	ticks = nus * fac_us;
-
-	told = Delay_GetCounter();
-
-	while (1)
-	{
-		tnow = Delay_GetCounter();
-
-		if (tnow != told)
-		{
-			if (tnow < told)
-			{
-				tcnt += told - tnow;
-			}
-			else
-			{
-				tcnt += reload - tnow + told;
-			}
-			told = tnow;
-			if (tcnt >= ticks)
-			{
-				break;
-			}
-		}
-	}
+    const uint32_t period = Delay_GetAutoreload() + 1U;
+    uint32_t last = Delay_GetCounter();
+    uint32_t left = nus * ticks_per_us;
+    while (left != 0U) {
+        uint32_t now = Delay_GetCounter();
+#if Timebase_Source_is_SysTick
+        uint32_t elapsed = last >= now ? last - now : last + period - now;
+#else
+        uint32_t elapsed = now >= last ? now - last : period - last + now;
+#endif
+        if (elapsed >= left)
+            break;
+        left -= elapsed;
+        last = now;
+    }
 }
 
-/*毫秒级延时*/
 void delay_ms(uint32_t nms)
 {
-	uint32_t ticks = 0;
-	uint32_t told = 0;
-	uint32_t tnow = 0;
-	uint32_t tcnt = 0;
-	uint32_t reload = 0;
-
-	reload = Delay_GetAutoreload();
-
-	ticks = nms * fac_ms;
-
-	told = Delay_GetCounter();
-
-	while (1)
-	{
-		tnow = Delay_GetCounter();
-
-		if (tnow != told)
-		{
-			if (tnow < told)
-			{
-				tcnt += told - tnow;
-			}
-			else
-			{
-				tcnt += reload - tnow + told;
-			}
-			told = tnow;
-			if (tcnt >= ticks)
-			{
-				break;
-			}
-		}
-	}
+    while (nms-- != 0U)
+        delay_us(1000U);
 }
 
 /*重写HAL_Delay*/

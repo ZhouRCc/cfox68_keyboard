@@ -128,7 +128,7 @@ typedef enum {
 // #define KC_RALT    (1 << 6)  // 右Alt
 // #define KC_RGUI    (1 << 7)  // 右GUI (Windows键)
 typedef enum{
-    REPORT_ID_KEY = 0x01,
+
     REPORT_ID_AUDIO = 0x02,
     REPORT_ID_BRI = 0x03
 }report_id_e;
@@ -136,13 +136,13 @@ typedef enum{
 // 定义联合体来存储HID按键报告
 typedef union {
     struct {
-        uint8_t report_id; // 报告ID
         uint8_t modifier;  // 修饰键字节
         uint8_t reserved;  // 保留字节，总是0
         uint8_t keys[6];   // 同时按下的6个普通按键
     } report;
-    uint8_t buffer[9];  // 字节数组，用于发送
+    uint8_t buffer[8];  // 字节数组，用于发送
 } HID_Report_Union_TypeDef;
+static_assert(sizeof(HID_Report_Union_TypeDef) == 8, "USB boot keyboard report size");
 
 struct key_buff_t
 {
@@ -170,6 +170,8 @@ private:
 
     msg_key_t msg_key;
     bool key_press_buffer[MATRIX_ROWS][MATRIX_COLS] = {0};
+    bool raw_pressed[MATRIX_ROWS][MATRIX_COLS] = {0};  // 上一轮的引脚电平
+    uint32_t changed_at[MATRIX_ROWS][MATRIX_COLS] = {0};  // 各个键最后跳变的时间，单位 ms
     
     struct{
         uint16_t rgb_key_cnt[RGB_NUM - RGB_START];
@@ -186,7 +188,7 @@ private:
         }hid_audio;
         uint8_t buffer[2];
     }audio_u;
-    uint16_t audio_cnt[3] = {0};
+    uint16_t audio_cnt[2] = {0};
     union{
         struct{
             uint8_t report_id;
@@ -195,8 +197,8 @@ private:
         uint8_t buffer[2];
     }bri_u;
     uint16_t bri_cnt[2] = {0};
-    uint8_t report_cnt = 0;
-    uint8_t last_report = 0;
+    uint8_t audio_keys = 0;
+    uint8_t brightness_keys = 0;
     // RgbCallback rgb_array[10];
 };
 

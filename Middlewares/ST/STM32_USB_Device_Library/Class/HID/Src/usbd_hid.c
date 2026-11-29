@@ -46,6 +46,8 @@ EndBSPDependencies */
 /* Includes ------------------------------------------------------------------*/
 #include "usbd_hid.h"
 #include "usbd_ctlreq.h"
+#include "usbd_ioreq.h"
+#include <string.h>
 
 
 /** @addtogroup STM32_USB_DEVICE_LIBRARY
@@ -178,7 +180,7 @@ __ALIGN_BEGIN static uint8_t USBD_HID_CfgDesc[USB_HID_CONFIG_DESC_SIZ] __ALIGN_E
 
   HID_EPIN_ADDR,                                      /* bEndpointAddress: Endpoint Address (IN) */
   0x03,                                               /* bmAttributes: Interrupt endpoint */
-  HID_EPIN_SIZE,                                      /* wMaxPacketSize: 64 Bytes max */
+  HID_EPIN_SIZE,                                      /* wMaxPacketSize: 8 bytes */
   0x00,
   HID_FS_BINTERVAL,                                   /* bInterval: Polling Interval */
   /* 34 */
@@ -209,7 +211,7 @@ __ALIGN_BEGIN static uint8_t USBD_HID_CfgDesc[USB_HID_CONFIG_DESC_SIZ] __ALIGN_E
   USB_DESC_TYPE_ENDPOINT,                             /* bDescriptorType */
   HID_EPIN_ADDR_AUDIO,                                  /* bEndpointAddress: Endpoint Address (IN) */
   0x03,                                               /* bmAttributes: Interrupt endpoint */
-  HID_EPIN_SIZE,                                      /* wMaxPacketSize */
+  HID_MEDIA_EPIN_SIZE,                                /* wMaxPacketSize */
   0x00,
   HID_FS_BINTERVAL,                                   /* bInterval: Polling Interval */
 };
@@ -301,7 +303,7 @@ __ALIGN_BEGIN static uint8_t HID_Keyboard_ReportDesc[HID_KEY_REPORT_DESC_SIZE] _
   0x05, 0x01, // USAGE_PAGE (Generic Desktop)
   0x09, 0x06, // USAGE (Keyboard)
   0xa1, 0x01, // COLLECTION (Application)
-  0x85, 0x01, // REPORT_ID (1)
+  // Boot Protocol 和 Report Protocol 共用标准 8 字节键盘报告。
   0x05, 0x07, // USAGE_PAGE (Keyboard)
   0x19, 0xe0, // USAGE_MINIMUM (Keyboard LeftControl)
   0x29, 0xe7, // USAGE_MAXIMUM (Keyboard Right GUI)
@@ -383,13 +385,17 @@ static uint8_t USBD_HID_Init(USBD_HandleTypeDef *pdev, uint8_t cfgidx)
     pdev->ep_in[HIDInEpAdd & 0xFU].bInterval = HID_FS_BINTERVAL;
   }
 
+  pdev->ep_in[HIDInEpAddAudio & 0xFU].bInterval = pdev->ep_in[HIDInEpAdd & 0xFU].bInterval;
+
   /* Open EP IN */
   (void)USBD_LL_OpenEP(pdev, HIDInEpAdd, USBD_EP_TYPE_INTR, HID_EPIN_SIZE);
   pdev->ep_in[HIDInEpAdd & 0xFU].is_used = 1U;
-  (void)USBD_LL_OpenEP(pdev, HIDInEpAddAudio, USBD_EP_TYPE_INTR, HID_EPIN_SIZE);
+  (void)USBD_LL_OpenEP(pdev, HIDInEpAddAudio, USBD_EP_TYPE_INTR, HID_MEDIA_EPIN_SIZE);
   pdev->ep_in[HIDInEpAddAudio & 0xFU].is_used = 1U;
 
-  hhid->state = USBD_HID_IDLE;
+  memset(hhid, 0, sizeof(*hhid));
+  hhid->Protocol = 1U;  // USB 复位后默认使用 Report Protocol
+  hhid->IdleState[0] = 125U;  // 键盘空闲时每 500 ms 重发一次
 
   return (uint8_t)USBD_OK;
 }
@@ -442,10 +448,12 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
   USBD_StatusTypeDef ret = USBD_OK;
   uint16_t len;
   uint8_t *pbuf;
-  uint16_t status_info = 0U;
+  static uint16_t status_info = 0U;
+  uint8_t report_id = LOBYTE(req->wValue);
 
-  if (hhid == NULL)
+  if (hhid == NULL && !(req->bmRequest == 0x81U && req->bRequest == USB_REQ_GET_DESCRIPTOR))
   {
+    USBD_CtlError(pdev, req);
     return (uint8_t)USBD_FAIL;
   }
 
@@ -455,23 +463,67 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
       switch (req->bRequest)
       {
         case USBD_HID_REQ_SET_PROTOCOL:
-          hhid->Protocol = (uint8_t)(req->wValue);
+          if (req->wIndex != 0U || req->wValue > 1U || req->wLength != 0U)
+            goto invalid_request;
+          hhid->Protocol = (uint8_t)req->wValue;
           break;
 
         case USBD_HID_REQ_GET_PROTOCOL:
+          if (req->wIndex != 0U || req->wLength != 1U) goto invalid_request;
           (void)USBD_CtlSendData(pdev, (uint8_t *)&hhid->Protocol, 1U);
           break;
 
         case USBD_HID_REQ_SET_IDLE:
-          hhid->IdleState = (uint8_t)(req->wValue >> 8);
+          if (req->wLength != 0U) goto invalid_request;
+          if (req->wIndex == 0U && report_id == 0U)
+            hhid->IdleState[0] = HIBYTE(req->wValue);
+          else if (req->wIndex == 1U && report_id == 0U)
+            hhid->IdleState[1] = hhid->IdleState[2] = HIBYTE(req->wValue);
+          else if (req->wIndex == 1U && (report_id == 2U || report_id == 3U))
+            hhid->IdleState[report_id - 1U] = HIBYTE(req->wValue);
+          else
+            goto invalid_request;
           break;
 
         case USBD_HID_REQ_GET_IDLE:
-          (void)USBD_CtlSendData(pdev, (uint8_t *)&hhid->IdleState, 1U);
+          if (req->wLength != 1U) goto invalid_request;
+          if (req->wIndex == 0U && report_id == 0U)
+            pbuf = &hhid->IdleState[0];
+          else if (req->wIndex == 1U && (report_id == 2U || report_id == 3U))
+            pbuf = &hhid->IdleState[report_id - 1U];
+          else
+            goto invalid_request;
+          ret = USBD_CtlSendData(pdev, pbuf, 1U);
+          break;
+
+        case USBD_HID_REQ_GET_REPORT:
+          if (req->bmRequest != 0xA1U) goto invalid_request;
+          if (req->wIndex == 0U && req->wValue == 0x0200U)
+          {
+            pbuf = (uint8_t *)&hhid->keyboardLeds;
+            len = 1U;
+          }
+          else
+          {
+            uint8_t slot;
+            if (req->wIndex == 0U && req->wValue == 0x0100U) slot = 0U;
+            else if (req->wIndex == 1U && (req->wValue == 0x0102U || req->wValue == 0x0103U))
+              slot = report_id - 1U;
+            else goto invalid_request;
+            len = slot == 0U ? HID_EPIN_SIZE : HID_MEDIA_EPIN_SIZE;
+            pbuf = (uint8_t *)hhid->controlReport;
+            memcpy(pbuf, hhid->lastReport[slot], len);
+            if (slot != 0U) pbuf[0] = report_id;
+          }
+          ret = USBD_CtlSendData(pdev, pbuf, MIN(req->wLength, len));
           break;
 
         case USBD_HID_REQ_SET_REPORT:
-          ret = USBD_OK;
+          // BIOS 通过 EP0 写入一个字节的 Num Lock / Caps Lock 等指示灯状态。
+          if (req->bmRequest != 0x21U || req->wIndex != 0U ||
+              req->wValue != 0x0200U || req->wLength != 1U)
+            goto invalid_request;
+          ret = USBD_CtlPrepareRx(pdev, (uint8_t *)&hhid->keyboardLeds, 1U);
           break; 
           
         default:
@@ -585,47 +637,81 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
   }
 
   return (uint8_t)ret;
+
+invalid_request:
+  USBD_CtlError(pdev, req);
+  return USBD_FAIL;
 }
 
 
-/**
-  * @brief  USBD_HID_SendReport
-  *         Send HID Report
-  * @param  pdev: device instance
-  * @param  buff: pointer to report
-  * @param  ClassId: The Class ID
-  * @retval status
-  */
+/* 端点各自排队。电脑只轮询键盘时，未取走的媒体报告不会占住键盘。 */
+static uint8_t HID_StartTx(USBD_HandleTypeDef *pdev, HID_TxQueue *queue,
+                           uint8_t ep, uint8_t len)
+{
+  if (queue->busy || queue->count == 0U)
+    return USBD_OK;
+
+  uint8_t result = USBD_LL_Transmit(pdev, ep, (uint8_t *)queue->reports[queue->head], len);
+  queue->busy = (result == USBD_OK);
+  return result;
+}
+
+static uint8_t HID_QueueReport(USBD_HandleTypeDef *pdev, uint8_t class_id,
+                               uint8_t slot, const uint8_t *report)
+{
+  uint8_t result = USBD_FAIL;
+  uint32_t mask = __get_PRIMASK();
+  __disable_irq();  // 避免队列更新到一半时进入 USB 完成中断或复位
+  USBD_HID_HandleTypeDef *hhid = pdev->pClassDataCmsit[class_id];
+  if (pdev->dev_state == USBD_STATE_CONFIGURED && hhid != NULL)
+  {
+    HID_TxQueue *queue = slot == 0U ? &hhid->keyboardTx : &hhid->mediaTx;
+    uint8_t ep = slot == 0U ? HIDInEpAdd : HIDInEpAddAudio;
+    uint8_t len = slot == 0U ? HID_EPIN_SIZE : HID_MEDIA_EPIN_SIZE;
+    uint32_t now = HAL_GetTick();
+    uint32_t interval = 4U * hhid->IdleState[slot];
+    result = USBD_OK;
+
+    if (!hhid->valid[slot] || memcmp(report, hhid->lastReport[slot], len) != 0 ||
+        (interval && now - hhid->lastTick[slot] >= interval && queue->count == 0U))
+    {
+      if (queue->count == HID_TX_QUEUE_SIZE)
+        result = USBD_BUSY;  // 保留已排队的按下和松开，下一轮扫描重试当前状态
+      else
+      {
+        uint8_t tail = (queue->head + queue->count) % HID_TX_QUEUE_SIZE;
+        memcpy(queue->reports[tail], report, len);
+        ++queue->count;
+        memcpy(hhid->lastReport[slot], report, len);
+        hhid->valid[slot] = 1U;
+        hhid->lastTick[slot] = now;
+      }
+    }
+    uint8_t tx_result = HID_StartTx(pdev, queue, ep, len);
+    if (tx_result != USBD_OK) result = tx_result;
+  }
+  __set_PRIMASK(mask);
+  return result;
+}
+
 #ifdef USE_USBD_COMPOSITE
 uint8_t USBD_HID_SendReport(USBD_HandleTypeDef *pdev, uint8_t *report, uint16_t len, uint8_t ClassId)
-{
-  USBD_HID_HandleTypeDef *hhid = (USBD_HID_HandleTypeDef *)pdev->pClassDataCmsit[ClassId];
 #else
 uint8_t USBD_HID_SendReport(USBD_HandleTypeDef *pdev, uint8_t *report, uint16_t len)
+#endif
 {
-  USBD_HID_HandleTypeDef *hhid = (USBD_HID_HandleTypeDef *)pdev->pClassDataCmsit[pdev->classId];
-#endif /* USE_USBD_COMPOSITE */
-
-  if (hhid == NULL)
-  {
-    return (uint8_t)USBD_FAIL;
-  }
-
+  if (len != HID_EPIN_SIZE) return USBD_FAIL;
 #ifdef USE_USBD_COMPOSITE
-  /* Get the Endpoints addresses allocated for this class instance */
-  HIDInEpAdd = USBD_CoreGetEPAdd(pdev, USBD_EP_IN, USBD_EP_TYPE_INTR, ClassId);
-#endif /* USE_USBD_COMPOSITE */
+  return HID_QueueReport(pdev, ClassId, 0U, report);
+#else
+  return HID_QueueReport(pdev, pdev->classId, 0U, report);
+#endif
+}
 
-  if (pdev->dev_state == USBD_STATE_CONFIGURED)
-  {
-    if (hhid->state == USBD_HID_IDLE)
-    {
-      hhid->state = USBD_HID_BUSY;
-      (void)USBD_LL_Transmit(pdev, HIDInEpAdd, report, len);
-    }
-  }
-
-  return (uint8_t)USBD_OK;
+uint8_t USBD_HID_SendMediaReport(USBD_HandleTypeDef *pdev, const uint8_t report[2])
+{
+  if (report[0] != 2U && report[0] != 3U) return USBD_FAIL;
+  return HID_QueueReport(pdev, pdev->classId, report[0] - 1U, report);
 }
 
 /**
@@ -727,12 +813,18 @@ static uint8_t *USBD_HID_GetOtherSpeedCfgDesc(uint16_t *length)
   */
 static uint8_t USBD_HID_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum)
 {
-  UNUSED(epnum);
-  /* Ensure that the FIFO is empty before a new transfer, this condition could
-  be caused by  a new transfer before the end of the previous transfer */
-  ((USBD_HID_HandleTypeDef *)pdev->pClassDataCmsit[pdev->classId])->state = USBD_HID_IDLE;
-
-  return (uint8_t)USBD_OK;
+  USBD_HID_HandleTypeDef *hhid = pdev->pClassDataCmsit[pdev->classId];
+  if (hhid == NULL) return USBD_FAIL;
+  uint8_t ep = epnum | 0x80U;
+  if (ep != HIDInEpAdd && ep != HIDInEpAddAudio) return USBD_FAIL;
+  HID_TxQueue *queue = ep == HIDInEpAdd ? &hhid->keyboardTx : &hhid->mediaTx;
+  if (queue->busy)
+  {
+    queue->busy = 0U;
+    queue->head = (queue->head + 1U) % HID_TX_QUEUE_SIZE;
+    --queue->count;
+  }
+  return HID_StartTx(pdev, queue, ep, ep == HIDInEpAdd ? HID_EPIN_SIZE : HID_MEDIA_EPIN_SIZE);
 }
 
 #ifndef USE_USBD_COMPOSITE

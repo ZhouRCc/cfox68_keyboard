@@ -42,7 +42,6 @@ KeyScan::KeyScan() {
     }
     memset(&key_buff, 0, sizeof(key_buff));
     memset(&rgb_key, 0, sizeof(rgb_key));
-    hid_report.report.report_id = REPORT_ID_KEY;
     audio_u.hid_audio.report_id = REPORT_ID_AUDIO;
     audio_u.hid_audio.key = 0;
     bri_u.hid_bri.report_id = REPORT_ID_BRI;
@@ -51,42 +50,48 @@ KeyScan::KeyScan() {
 
 // 按键扫描函数
 void KeyScan::operator()() {
-    uint8_t key = 0;
+    const uint32_t now = HAL_GetTick();
+    const uint32_t debounce_ms = 8;
     key_buff.key_count = 0;
     key_buff.fn_pressed = false;  // 每次重新扫描 Fn，松开后取消 DFU 长按
     for (int col = 0; col < MATRIX_COLS; col++) {
-        if(key_buff.key_count >= 14) break;
         // 设置当前列引脚为高电平
         HAL_GPIO_WritePin(col_ports[col], col_pins[col], GPIO_PIN_SET);
-        delay_us(30); 
+        delay_us(15);  // 列拉高后等行电平稳定，再读取这一列
         // 读取行的状态
         for (int row = 0; row < MATRIX_ROWS; row++) {
-            if(HAL_GPIO_ReadPin(row_ports[row], row_pins[row]) == GPIO_PIN_SET)
-            {
-                key = keymaps[0][row][col];
-                if(key == MO_1)
-                    key_buff.fn_pressed = true;
-                key_buff.col[key_buff.key_count] = col;
-                key_buff.row[key_buff.key_count] = row;
-                key_buff.key_count ++;
-                key_press_buffer[row][col] = true;
+            bool pressed = HAL_GPIO_ReadPin(row_ports[row], row_pins[row]) == GPIO_PIN_SET;
+            if (pressed != raw_pressed[row][col]) {
+                raw_pressed[row][col] = pressed;
+                changed_at[row][col] = now;
             }
-            else
+            // 按下和松开分别消抖，一个键的跳变不会延迟其他键。
+            if (now - changed_at[row][col] >= debounce_ms)
+                key_press_buffer[row][col] = pressed;
+
+            if (key_press_buffer[row][col])
             {
-                key_press_buffer[row][col] = false;
+                if (keymaps[0][row][col] == MO_1)
+                    key_buff.fn_pressed = true;
+                if (key_buff.key_count < sizeof(key_buff.col)) {
+                    key_buff.col[key_buff.key_count] = col;
+                    key_buff.row[key_buff.key_count++] = row;
+                }
             }
         }
 
         // 恢复当前列引脚为低电平
         HAL_GPIO_WritePin(col_ports[col], col_pins[col], GPIO_PIN_RESET);
-        delay_us(30); 
+        delay_us(30);  // 留时间让行线放电，避免把上一列读成相邻键
     }
 
     process_and_send_keys();
 }
 
 void KeyScan::process_and_send_keys() {
-    bool have_custom_keys = false;
+    memset(&hid_report, 0, sizeof(hid_report));
+    audio_keys = 0;
+    brightness_keys = 0;
     bool dfu_key = false;
     uint8_t keys_index = 0;  // 普通按键的索引
     memset(rgb_key.rgb_array, 0, sizeof(rgb_key.rgb_array));//清空rgb数组
@@ -103,15 +108,14 @@ void KeyScan::process_and_send_keys() {
         } 
         else if(key > KC_CUSTOM)
         {
-            have_custom_keys = true;
             process_custom_keys(key,&keys_index);
         }
-        else if(key >= RGB_START && key <= RGB_NUM) {
+        else if(key >= RGB_START && key < RGB_NUM) {
             rgb_key.rgb_array[key - RGB_START] = true;
         }
         else{
             // 如果是普通按键，存入报告数组（最多6个按键）
-            if (keys_index < 6) {
+            if (key != KC_NO && keys_index < 6) {
                 hid_report.report.keys[keys_index++] = key;
             }
         }
@@ -124,22 +128,6 @@ void KeyScan::process_and_send_keys() {
     if (dfu_pressed && now - dfu_press_tick >= 2U * osKernelGetTickFreq())
         USB_DFU_Request();
 
-    if(!have_custom_keys)
-    {
-        report_cnt =0;
-        bri_cnt[0] = 0;
-        bri_cnt[1] = 0;
-        audio_cnt[1] = 0;
-        audio_cnt[0] = 0;
-        audio_cnt[2] = 0;
-    }
-    if(last_report == 1 && report_cnt != 1){
-        report_cnt = 3;
-    }else if(last_report == 2 && report_cnt != 2){
-        report_cnt = 4;
-    }else{
-        ;
-    }
     send_report();
     process_rgb();
     update_msg();
@@ -150,12 +138,8 @@ void KeyScan::update_msg() {
     int key_index = 0;
     for (int r = 0; r < MATRIX_ROWS; r++) {
         for (int c = 0; c < MATRIX_COLS; c++) {
-            if(key_press_buffer[r][c])
-            {
-                msg_key[key_index] = true;
-            }
             if (keymaps[0][r][c] != KC_NO) {
-                key_index ++;
+                msg_key[key_index++] = key_press_buffer[r][c];
             }
         }
     }
@@ -168,41 +152,29 @@ void KeyScan::msg_send() {
     memset(msg_key,0,sizeof(msg_key));
 }
 
-void KeyScan::send_report() {
-    switch(report_cnt) {
-        case 0:
-            // 通过联合体的字节数组buffer发送USB HID报告
-            USBD_HID_SendReport(&hUsbDeviceFS, hid_report.buffer, sizeof(hid_report.buffer));
-            memset(&key_buff, 0, sizeof(key_buff));
-            // 清空当前的修饰键和按键数组
-            hid_report.report.modifier = 0;
-            for (int i = 0; i < 6; i++) {
-                hid_report.report.keys[i] = 0;
-            }
-            break;
-        case 1:
-            USBD_HID_SendReport(&hUsbDeviceFS, audio_u.buffer, sizeof(audio_u.buffer));
-            audio_u.hid_audio.key = 0;
-            break;
-        case 2:
-            USBD_HID_SendReport(&hUsbDeviceFS, bri_u.buffer, sizeof(bri_u.buffer));
-            bri_u.hid_bri.key = 0;
-            break;
-        case 3:
-            audio_u.hid_audio.key = 0;
-            USBD_HID_SendReport(&hUsbDeviceFS, audio_u.buffer, sizeof(audio_u.buffer));
-            report_cnt = 0;
-            break;
-        case 4:
-            bri_u.hid_bri.key = 0;
-            USBD_HID_SendReport(&hUsbDeviceFS, bri_u.buffer, sizeof(bri_u.buffer));
-            report_cnt = 0;
-            break;
-        default:
-            report_cnt = 0;
-            break;
+// 短按触发一次，持续按住约 200 个扫描周期后保持按下，由系统处理连调。
+static uint8_t RepeatKeys(uint8_t keys, uint16_t *counts, uint8_t count)
+{
+    uint8_t report = 0;
+    for (uint8_t i = 0; i < count; ++i) {
+        uint8_t mask = 1U << i;
+        if ((keys & mask) == 0) {
+            counts[i] = 0;
+        } else {
+            if (counts[i] < 201) ++counts[i];
+            if (counts[i] == 3 || counts[i] == 201) report |= mask;
+        }
     }
-    last_report = report_cnt;
+    return report;
+}
+
+void KeyScan::send_report() {
+    // 普通键始终走键盘接口，即使电脑只轮询 Boot Keyboard 也能收到松键。
+    USBD_HID_SendReport(&hUsbDeviceFS, hid_report.buffer, sizeof(hid_report.buffer));
+    audio_u.hid_audio.key = RepeatKeys(audio_keys & 3U, audio_cnt, 2) | (audio_keys & 4U);
+    bri_u.hid_bri.key = RepeatKeys(brightness_keys, bri_cnt, 2);
+    USBD_HID_SendMediaReport(&hUsbDeviceFS, audio_u.buffer);
+    USBD_HID_SendMediaReport(&hUsbDeviceFS, bri_u.buffer);
 }
 
 void KeyScan::process_rgb()
@@ -247,116 +219,39 @@ void KeyScan::process_custom_keys(uint8_t key, uint8_t* index) {
     switch (key)
     {
         case KC_PSTE:
-            report_cnt =0;
             if(key_buff.fn_pressed) 
                 hid_report.report.modifier |= get_modifier_mask(KC_RSFT);
             hid_report.report.modifier |= get_modifier_mask(KC_LCTL);
-            hid_report.report.keys[*index ++] = KC_V;
+            if (*index < 6) hid_report.report.keys[(*index)++] = KC_V;
             break;
         case KC_COPY:
-            report_cnt =0;
             if(key_buff.fn_pressed) 
                 hid_report.report.modifier |= get_modifier_mask(KC_RSFT);
             hid_report.report.modifier |= get_modifier_mask(KC_LCTL);
-            hid_report.report.keys[*index ++] = KC_C;
+            if (*index < 6) hid_report.report.keys[(*index)++] = KC_C;
             break;
         case KC_SHELL:
-            report_cnt =0;
             hid_report.report.modifier |= get_modifier_mask(KC_LALT);
             hid_report.report.modifier |= get_modifier_mask(KC_LCTL);
-            hid_report.report.keys[*index ++] = KC_T;
+            if (*index < 6) hid_report.report.keys[(*index)++] = KC_T;
             break;
         case KC_RSET:
             HAL_NVIC_SystemReset();
             break;
         case KC_VOL_D:
-            report_cnt = 1;
-            audio_cnt[1] = 0;
-            audio_cnt[2] = 0;
-            bri_cnt[0] = 0;
-            bri_cnt[1] = 0;
-            if(audio_cnt[0] < 16000){
-                audio_cnt[0] ++;
-            }else {
-                audio_cnt[0] = 0;
-            }
-            if(audio_cnt[0] == 3){
-                audio_u.hid_audio.key = 0x02;
-            }else if(audio_cnt[0] > 200){
-                audio_u.hid_audio.key = 0x02;
-            }else{
-                audio_u.hid_audio.key = 0x00;
-            }
+            audio_keys |= 0x02;
             break;
         case KC_VOL_U:
-            report_cnt = 1;
-            audio_cnt[0] = 0;
-            audio_cnt[2] = 0;
-            bri_cnt[0] = 0;
-            bri_cnt[1] = 0;
-            if(audio_cnt[1] < 16000){
-                audio_cnt[1] ++;
-            }else {
-                audio_cnt[1] = 0;
-            }
-            if(audio_cnt[1] == 3){
-                audio_u.hid_audio.key = 0x01;
-            }else if(audio_cnt[1] > 200){
-                audio_u.hid_audio.key = 0x01;
-            }else{
-                audio_u.hid_audio.key = 0x00;
-            }
+            audio_keys |= 0x01;
             break;
         case KC_MUTE:
-            report_cnt = 1;
-            audio_cnt[1] = 0;
-            audio_cnt[0] = 0;
-            bri_cnt[0] = 0;
-            bri_cnt[1] = 0;
-            if(audio_cnt[2] == 0){
-                audio_u.hid_audio.key = 0x04;
-            }else {
-                audio_u.hid_audio.key = 0x00;
-                audio_cnt[2] = 300;
-            }
+            audio_keys |= 0x04;
             break;
         case KC_BRI_D:
-            report_cnt = 2;
-            bri_cnt[1] = 0;
-            audio_cnt[1] = 0;
-            audio_cnt[0] = 0;
-            audio_cnt[2] = 0;
-            if(bri_cnt[0] < 16000){
-                bri_cnt[0] ++;
-            }else{
-                bri_cnt[0] = 0;
-            }
-            if(bri_cnt[0] == 3){
-                bri_u.hid_bri.key = 0x02;
-            }else if(bri_cnt[0] > 200){
-                bri_u.hid_bri.key = 0x02;
-            }else{
-                bri_u.hid_bri.key = 0x00;
-            }
+            brightness_keys |= 0x02;
             break;
         case KC_BRI_U:
-            report_cnt = 2;
-            bri_cnt[0] = 0;
-            audio_cnt[1] = 0;
-            audio_cnt[0] = 0;
-            audio_cnt[2] = 0;
-            if(bri_cnt[1] < 16000){
-                bri_cnt[1] ++;
-            }else{
-                bri_cnt[1] = 0;
-            }
-            if(bri_cnt[1] == 3){
-                bri_u.hid_bri.key = 0x01;
-            }else if(bri_cnt[1] > 200){
-                bri_u.hid_bri.key = 0x01;
-            }else{
-                bri_u.hid_bri.key = 0x00;
-            }
+            brightness_keys |= 0x01;
             break;
         default:
             break;

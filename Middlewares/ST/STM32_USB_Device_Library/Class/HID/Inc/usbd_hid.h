@@ -44,11 +44,12 @@ extern "C" {
 #define HID_EPIN_ADDR                              0x81U
 #define HID_EPIN_ADDR_AUDIO                        0x82U
 #endif /* HID_EPIN_ADDR */
-#define HID_EPIN_SIZE                              0x40U
+#define HID_EPIN_SIZE                              8U
+#define HID_MEDIA_EPIN_SIZE                        2U
 
 #define USB_HID_CONFIG_DESC_SIZ                    59U
 #define USB_HID_DESC_SIZ                           9U
-#define HID_KEY_REPORT_DESC_SIZE                   65u
+#define HID_KEY_REPORT_DESC_SIZE                   63U
 #define HID_AUDIO_REPORT_DESC_SIZE                 60U
 
 #define HID_DESCRIPTOR_TYPE                        0x21U
@@ -78,19 +79,29 @@ extern "C" {
 /** @defgroup USBD_CORE_Exported_TypesDefinitions
   * @{
   */
-typedef enum
-{
-  USBD_HID_IDLE = 0,
-  USBD_HID_BUSY,
-} USBD_HID_StateTypeDef;
 
+// 队列包含正在传输的报告，直到对应端点完成发送才复用缓冲区。
+#define HID_TX_QUEUE_SIZE 4U
+typedef struct
+{
+  uint32_t reports[HID_TX_QUEUE_SIZE][2];  // USB FIFO 按字访问
+  uint8_t head;
+  uint8_t count;
+  uint8_t busy;
+} HID_TxQueue;
 
 typedef struct
 {
   uint32_t Protocol;
-  uint32_t IdleState;
+  uint8_t IdleState[3];  // 键盘、音量、亮度，单位为 4 ms
+  uint32_t lastTick[3];
+  uint8_t lastReport[3][8];
+  uint8_t valid[3];
+  uint32_t keyboardLeds;
+  uint32_t controlReport[2];  // EP0 传输期间保持数据有效
   uint32_t AltSetting;
-  USBD_HID_StateTypeDef state;
+  HID_TxQueue keyboardTx;
+  HID_TxQueue mediaTx;
 } USBD_HID_HandleTypeDef;
 
 /*
@@ -141,6 +152,7 @@ uint8_t USBD_HID_SendReport(USBD_HandleTypeDef *pdev, uint8_t *report, uint16_t 
 #else
 uint8_t USBD_HID_SendReport(USBD_HandleTypeDef *pdev, uint8_t *report, uint16_t len);
 #endif /* USE_USBD_COMPOSITE */
+uint8_t USBD_HID_SendMediaReport(USBD_HandleTypeDef *pdev, const uint8_t report[2]);
 uint32_t USBD_HID_GetPollingInterval(USBD_HandleTypeDef *pdev);
 
 /**

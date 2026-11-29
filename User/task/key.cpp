@@ -4,6 +4,7 @@
 #include "task/TopDefine.h"
 #include "task/userTask.h"
 #include "module/key_scan.hpp"
+#include "bsp/delay.h"
 #include "usb_device.h"
 
 KeyScan keyboard;
@@ -16,6 +17,7 @@ KeyScan keyboard;
 void FunctionKey(void *argument) 
 {
     (void)argument; /* 未使用argument，消除警告 */
+    delay_init();
     const uint32_t delay_tick = osKernelGetTickFreq() / TASK_FREQ_KEY;
 
     uint32_t tick = osKernelGetTickCount(); /* 控制任务运行频率的计时 */

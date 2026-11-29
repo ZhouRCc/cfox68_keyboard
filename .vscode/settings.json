@@ -14,6 +14,7 @@
         "tim.h": "c"
     },
     "cortex-debug.variableUseNaturalFormat": true,
+    "livewatch.elfPath": "build/Debug/firewarm-keyboard.elf",
     "cmake.cmakePath": "cube-cmake",
     "cmake.configureArgs": [
         "-DCMAKE_COMMAND=cube-cmake"

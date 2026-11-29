@@ -8,9 +8,47 @@
             "cwd": "${workspaceFolder}",
             "preBuild": "${command:st-stm32-ide-debug-launch.build}",
             "runEntry": "main",
+            "liveWatch": {
+                "enabled": true,
+                "samplesPerSecond": "10"
+            },
             "imagesAndSymbols": [
                 {
                     "imageFileName": "${command:cmake.buildDirectory}/firewarm-keyboard.elf"
+                }
+            ]
+        },
+        {
+            "name": "ST-LINK 波形与在线调参（连接现有固件）",
+            "type": "cortex-debug",
+            "request": "attach",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/firewarm-keyboard.elf",
+            "servertype": "openocd",
+            "device": "STM32F446RC",
+            "configFiles": ["interface/stlink.cfg", "target/stm32f4x.cfg"],
+            "openOCDLaunchCommands": ["adapter speed 1000", "tcl_port 6666"],
+            "liveWatch": { "enabled": true, "samplesPerSecond": 10 },
+            "windows": {
+                "armToolchainPath": "${env:LOCALAPPDATA}/stm32cube/bundles/gnu-tools-for-stm32/15.3.1+st.1/bin",
+                "gdbPath": "${env:LOCALAPPDATA}/stm32cube/bundles/gnu-gdb-for-stm32/15.3.1+st.1/bin/arm-none-eabi-gdb.exe",
+                "serverpath": "${env:LOCALAPPDATA}/Microsoft/WinGet/Packages/xpack-dev-tools.openocd-xpack_Microsoft.Winget.Source_8wekyb3d8bbwe/xpack-openocd-0.12.0-7/bin/openocd.exe"
+            }
+        },
+        {
+            "name": "ST-LINK 首次烧录（Bootloader + 键盘）",
+            "type": "stlinkgdbtarget",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "preBuild": "${command:st-stm32-ide-debug-launch.build}",
+            "runEntry": "MX_FREERTOS_Init",
+            "imagesAndSymbols": [
+                {
+                    "imageFileName": "${command:cmake.buildDirectory}/cfox68-bootloader.elf"
+                },
+                {
+                    "imageFileName": "${command:cmake.buildDirectory}/firewarm-keyboard.elf",
+                    "symbolFileName": "${command:cmake.buildDirectory}/firewarm-keyboard.elf"
                 }
             ]
         }
