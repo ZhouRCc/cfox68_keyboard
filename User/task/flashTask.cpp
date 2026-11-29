@@ -9,17 +9,15 @@
 uint32_t flash_data[2];
 #endif
 msg_flash_t flash_msg;
-uint8_t *msg_prio;
 
 void FunctionFlash(void *argument)
 {
     (void)argument; /* 未使用argument，消除警告 */
     const uint32_t delay_tick = osKernelGetTickFreq() / TASK_FREQ_FLASH;
-    *msg_prio = 1;
     uint32_t tick = osKernelGetTickCount();
     while(1)
     {
-        if(osMessageQueueGet(robotStruct.msgq.q_flash_send, &flash_msg, msg_prio , 0) == osOK)
+        if(osMessageQueueGet(robotStruct.msgq.q_flash_send, &flash_msg, nullptr, 0) == osOK)
         {
             FlashDrv_Write(flash_msg.ptr, flash_msg.data, WS_FLASH_LENGTH );
 #ifdef FLASH_DEBUG

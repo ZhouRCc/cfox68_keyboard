@@ -27,17 +27,38 @@
 - fn+space键用于控制灯光模式,只能更改轴灯模式
 - fn+esc键用于开启或关闭灯光
 
-### 开发环境
+### 在 VS Code 中编译和调试
 
-- 使用 **STM32 HAL** 库进行开发。
-- 使用 **CMake + OpenOCD + arm-none-eabi-gdb** 进行开发。
+用 VS Code 打开项目根目录，安装 STMicroelectronics 的 **STM32CubeIDE for Visual Studio Code** 扩展。工具链由 STM32Cube Bundles Manager 管理，本项目使用 GNU Arm GCC、CMake 和 Ninja。
+
+1. 首次打开时，如果扩展提示设置项目，在左侧 **STM32Cube** 面板选择 **设置 STM32Cube 项目**，选择本项目、`STM32F446RCT6` 和 **GNU Arm GCC**。如果需要查看或安装工具包，在命令面板搜索 `STM32Cube: Open Project STM32Cube Bundles Manager`。
+2. 在左侧 **CMake** 面板选择 `Debug` 配置预设，点击 **生成**。也可使用底部状态栏的 **生成**。Bootloader、应用 ELF 和 USB 升级用的 BIN 都在 `build/Debug/` 下。
+3. 首次安装按下文用 SWD 写入两个 ELF。之后接好 ST-LINK，在 **运行和调试** 中选 `STM32Cube: Debug with ST-LINK`，按 **F5** 调试键盘应用。Windows 如未识别 ST-LINK，可从 **STM32Cube** 面板进入驱动安装入口。
+
+### 通过 USB 更新固件
+
+**首次安装**用 STM32CubeProgrammer 的 ST-LINK/SWD 模式依次写入 `build/Debug/cfox68-bootloader.elf` 和 `build/Debug/firewarm-keyboard.elf`。两个 ELF 自带地址，打开校验，只擦除文件涉及的扇区，两份都写好再复位。
+
+| Flash 地址 | 用途 |
+| --- | --- |
+| `0x08000000–0x08007FFF` | Sector 0–1，USB DFU Bootloader |
+| `0x08008000–0x0801FFFF` | Sector 2–4，键盘应用，最多 96 KiB |
+| `0x08020000–0x0803FFFF` | Sector 5，灯效设置 |
+
+**日常升级**把键盘接到电脑，长按 **Fn+U** 两秒，电脑会识别到 `cfox68 USB DFU`。在项目根目录运行下面的命令。Windows 上如能在设备管理器看到 DFU 设备，但 `dfu-util -l` 找不到它，请检查这个 DFU 设备的 WinUSB 驱动。
+
+```powershell
+dfu-util -l
+dfu-util -d 0483:df11 -a 0 -s 0x08008000:leave -D build/Debug/firewarm-keyboard.bin
+```
+
+Bootloader 按包写入并回读校验，收到主机提交后重启。升级只操作应用扇区，灯效设置保留。若误进 DFU 且尚未擦除应用，按 **Esc** 即可回到键盘模式。键盘由 USB 供电时，拔插 USB 也可以。若擦除后掉电或传输中断，键盘会留在 DFU，此时重新运行升级命令。
 
 ### 后续优化计划
 
 1. **键盘布局的优化**：增加更多自定义键位和功能按键支持。
 2. **灯效控制优化**：增加更多灯光效果。
 3. **功能升级**：加入控制音量等功能，并增加一个配件，上面带有foc电机与屏幕，来进行更好的控制
-4. **固件升级**：通过引入 OTA 机制，支持远程更新键盘固件。
 
 ### 使用说明
 

@@ -21,17 +21,16 @@ endif()
 # Set the project name
 set(CMAKE_PROJECT_NAME firewarm-keyboard)
 
-# Include toolchain file
-include("cmake/gcc-arm-none-eabi.cmake")
+# Use the GCC toolchain for direct CMake invocations as well as presets.
+if(NOT CMAKE_TOOLCHAIN_FILE)
+    set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/gcc-arm-none-eabi.cmake")
+endif()
 
 # Enable compile command to ease indexing with e.g. clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
-# Enable CMake support for ASM and C languages
-enable_language(C ASM)
-
-# Core project settings
-project(${CMAKE_PROJECT_NAME})
+# Initialize the languages used by the firmware.
+project(${CMAKE_PROJECT_NAME} LANGUAGES C CXX ASM)
 message("Build type: " ${CMAKE_BUILD_TYPE})
 
 # Create an executable object type
@@ -71,4 +70,21 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
 
     # Add user defined libraries
+)
+
+set(firmware_linker_script "${CMAKE_CURRENT_SOURCE_DIR}/STM32F446RCTx_FLASH.ld")
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
+    "LINKER:-T,${firmware_linker_script}"
+    "LINKER:-Map,${CMAKE_PROJECT_NAME}.map"
+)
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${firmware_linker_script}")
+
+add_subdirectory(Bootloader)
+add_dependencies(${CMAKE_PROJECT_NAME} cfox68-bootloader)
+
+add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.bin"
+    COMMAND ${CMAKE_OBJCOPY} -O binary "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
+        "$<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/${CMAKE_PROJECT_NAME}.bin"
+    VERBATIM
 )

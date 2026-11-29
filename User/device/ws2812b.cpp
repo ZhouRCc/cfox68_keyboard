@@ -32,7 +32,6 @@ WS2812::WS2812() {
     rgb_control.rgb_tog_delay = breath_param.freq_sys / RGB_TOG_HZ;
 
     memset(&press_pram,0,sizeof(press_pram));
-    *press_pram.prio = 1;
     press_pram.press_delay = 520;
 
 
@@ -42,16 +41,16 @@ WS2812::WS2812() {
 
 void WS2812::ws2812Init() {
 
-    // addr = Find_Last_NonEmpty_Address(ADDR_FLASH_SECTOR_6, ADDR_FLASH_SECTOR_7);
-    ws_flash.flash_addr = ADDR_FLASH_SECTOR_7;
-    // if( addr == ADDR_FLASH_SECTOR_6){
-    //     ws_flash.flash_addr = ADDR_FLASH_SECTOR_6;
-    // }
-    // else{
-    //     ws_flash.flash_addr = addr - (LED_TYPE_NUM - 1) * 4;
-    // }
+    ws_flash.flash_addr = ADDR_FLASH_SECTOR_5;  // 灯效配置和 DFU 固件使用不同的扇区
     for(int i = 0; i < LED_TYPE_NUM; i++) {
         ws_flash.ws_data[i].value = Read_Flash_Uint32(ws_flash.flash_addr + i * 4);
+        if (ws_flash.ws_data[i].fields.mode >= MODE_NUM) {
+            // 第一次启动时配置区为空，先使用默认颜色和常亮模式。
+            ws_flash.ws_data[i].fields.is_on = 1;
+            ws_flash.ws_data[i].fields.reserved = 7;
+            ws_flash.ws_data[i].fields.mode = MODE_LIGHT;
+            ws_flash.ws_data[i].fields.color = rgb_value[0];
+        }
     }
     update_pwm();
     show();
@@ -345,7 +344,7 @@ void WS2812::wsLoop() {
 
 
 void WS2812::press_loop() {
-    osMessageQueueGet(robotStruct.msgq.q_key_press,press_pram.msg_key,press_pram.prio,0);
+    osMessageQueueGet(robotStruct.msgq.q_key_press, press_pram.msg_key, nullptr, 0);
     for(int i = 0; i < KEY_NUM; i ++) {
         if(press_pram.msg_key[i])
         {

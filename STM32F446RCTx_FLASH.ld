@@ -61,8 +61,11 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 /* Specify the memory areas */
 MEMORY
 {
-RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 256K
+RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K - 8
+BOOT_REQUEST (rw) : ORIGIN = 0x2001FFF8, LENGTH = 8
+/* Sector 0-1: Bootloader; Sector 2-4: 键盘固件; Sector 5: 灯效配置 */
+FLASH (rx)      : ORIGIN = DEFINED(__bootloader__) ? 0x08000000 : 0x08008000,
+                  LENGTH = DEFINED(__bootloader__) ? 32K : 96K
 }
 
 /* Define output sections */
@@ -161,6 +164,13 @@ SECTIONS
     _ebss = .;         /* define a global symbol at bss end */
     __bss_end__ = _ebss;
   } >RAM
+
+  /* 软件复位时保留一次性 DFU 请求，两个镜像使用相同的 RAM 地址。 */
+  .boot_request (NOLOAD) :
+  {
+    __boot_request = .;
+    . = . + 8;
+  } >BOOT_REQUEST
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack :

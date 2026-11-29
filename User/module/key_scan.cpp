@@ -3,6 +3,7 @@
 #include "usbd_hid.h"
 #include <cmsis_os2.h>
 #include "bsp/delay.h"
+#include "bsp/usb_dfu.h"
 #include "task/userTask.h"
 extern USBD_HandleTypeDef hUsbDeviceFS;  // 外部声明USB设备句柄
 
@@ -16,7 +17,7 @@ const uint8_t keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 },
 {
 {RGB_TOG, KC_F1,  KC_F2,  KC_F3,  KC_F4,  KC_F5,   KC_F6,  KC_F7,  KC_F8,  KC_F9,   KC_F10,   KC_F11,  KC_F12,  KC_NO,    KC_CAPS},
-{KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_NO,    KC_NO,   KC_NO,   KC_NO,    KC_MUTE},
+{KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_NO,  KC_DFU,  KC_NO,  KC_NO,   KC_NO,    KC_NO,   KC_NO,   KC_NO,    KC_MUTE},
 {KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_NO,    KC_NO,   KC_RSET, KC_NO,    KC_NO},
 {KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_NO,  KC_NO,  KC_NO,  RGB_TYPE,RGB_COLOR,KC_NO,   KC_NO,   KC_VOL_U, KC_NO},
 {KC_NO,   KC_NO,  KC_NO,  KC_NO,  KC_NO,  RGB_MOD, KC_NO,  KC_NO,  KC_NO,  KC_NO,   KC_COPY,  KC_PSTE, KC_BRI_D,KC_VOL_D, KC_BRI_U}
@@ -52,6 +53,7 @@ KeyScan::KeyScan() {
 void KeyScan::operator()() {
     uint8_t key = 0;
     key_buff.key_count = 0;
+    key_buff.fn_pressed = false;  // 每次重新扫描 Fn，松开后取消 DFU 长按
     for (int col = 0; col < MATRIX_COLS; col++) {
         if(key_buff.key_count >= 14) break;
         // 设置当前列引脚为高电平
@@ -85,13 +87,17 @@ void KeyScan::operator()() {
 
 void KeyScan::process_and_send_keys() {
     bool have_custom_keys = false;
+    bool dfu_key = false;
     uint8_t keys_index = 0;  // 普通按键的索引
     memset(rgb_key.rgb_array, 0, sizeof(rgb_key.rgb_array));//清空rgb数组
     // 遍历缓冲区中的按键
     for (int i = 0; i < key_buff.key_count; i++) {
         uint8_t key = keymaps[key_buff.fn_pressed][key_buff.row[i]][key_buff.col[i]];
         
-        if (key_is_modifier(key)) {
+        if (key == KC_DFU) {
+            dfu_key = true;
+        }
+        else if (key_is_modifier(key)) {
             // 如果是修饰键，将其添加到修饰键字节中
             hid_report.report.modifier |= get_modifier_mask(key);
         } 
@@ -110,6 +116,14 @@ void KeyScan::process_and_send_keys() {
             }
         }
     }
+    // Fn 和 U 同时按满两秒才请求复位，松开任意一个键就重新计时。
+    uint32_t now = osKernelGetTickCount();
+    if (dfu_key && !dfu_pressed)
+        dfu_press_tick = now;
+    dfu_pressed = dfu_key;
+    if (dfu_pressed && now - dfu_press_tick >= 2U * osKernelGetTickFreq())
+        USB_DFU_Request();
+
     if(!have_custom_keys)
     {
         report_cnt =0;

@@ -140,7 +140,6 @@ private:
         uint16_t press_tick[KEY_NUM];
         bool need_light[KEY_NUM];
         msg_key_t msg_key;
-        uint8_t* prio;
     }press_pram;//按下亮灯参数
     void press_loop();//按下亮灯模式
 

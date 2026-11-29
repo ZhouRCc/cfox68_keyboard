@@ -26,6 +26,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "bsp/usb_dfu.h"
 
 /* USER CODE END Includes */
 
@@ -70,6 +71,10 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  // 应用从 Sector 2 启动，调试时也要使用应用自己的中断向量表。
+  SCB->VTOR = DFU_APP_START;
+  __DSB();
+  __ISB();
 
   /* USER CODE END 1 */
 

@@ -105,7 +105,8 @@ typedef enum {
     KC_MUTE = 0xF8, // 自定义键: 音量静音
     KC_BRI_U = 0xF7, // 自定义键: 亮度+
     KC_BRI_D = 0xF6,  // 自定义键: 亮度-
-    KC_CUSTOM = 0xF5, // 自定义键起始
+    KC_DFU = 0xF5,  // 自定义键: 进入 USB 固件升级
+    KC_CUSTOM = 0xF4, // 自定义键起始
 
     KC_LCTL = 0x70, // 左Ctrl
     KC_LSFT = 0x71, // 左Shift
@@ -175,6 +176,8 @@ private:
         bool rgb_array[RGB_NUM - RGB_START];
     }rgb_key;
     key_buff_t key_buff;
+    bool dfu_pressed = false;
+    uint32_t dfu_press_tick = 0;
     HID_Report_Union_TypeDef hid_report; // 按键缓冲区,最多一次发6个普通按键
     union{
         struct{
