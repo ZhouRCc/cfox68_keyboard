@@ -24,6 +24,15 @@ const uint8_t keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 }
 };
 
+// 每个物理轴在灯带中的编号，-1 表示 PCB 上没有这个轴。
+// 轴灯跟随消抖后的按键状态，修改任意一层的键值都不会改变灯的位置。
+static constexpr int8_t key_led_index[MATRIX_ROWS][MATRIX_COLS] = {
+    { 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14},
+    {15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29},
+    {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, -1, 43},
+    {44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, -1, 56, 57},
+    {58, 59, 60, -1, -1, 61, -1, -1, -1, 62, 63, 64, 65, 66, 67}
+};
 
 // 列和行的数组
 uint16_t col_pins[MATRIX_COLS] = {COL0_Pin, COL1_Pin, COL2_Pin, COL3_Pin, COL4_Pin, COL5_Pin, COL6_Pin, 
@@ -135,11 +144,11 @@ void KeyScan::process_and_send_keys() {
 }
 
 void KeyScan::update_msg() {
-    int key_index = 0;
     for (int r = 0; r < MATRIX_ROWS; r++) {
         for (int c = 0; c < MATRIX_COLS; c++) {
-            if (keymaps[0][r][c] != KC_NO) {
-                msg_key[key_index++] = key_press_buffer[r][c];
+            int8_t index = key_led_index[r][c];
+            if (index >= 0) {
+                msg_key[index] = key_press_buffer[r][c];
             }
         }
     }

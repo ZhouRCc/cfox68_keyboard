@@ -8,6 +8,7 @@
 
 #define DFU_TRANSFER_SIZE 1024U
 #define DFU_FUNCTIONAL_DESC 0x21U
+#define MS_OS_VENDOR_CODE 0x20U
 
 enum
 {
@@ -41,9 +42,45 @@ static uint8_t string_desc[USBD_MAX_STR_DESC_SIZ] __attribute__((aligned(4)));
 static uint8_t lang_id[] __attribute__((aligned(4))) = {4, USB_DESC_TYPE_STRING, 0x09, 0x04};
 
 static uint8_t device_desc[] __attribute__((aligned(4))) = {
-    18, USB_DESC_TYPE_DEVICE, 0x00, 0x02, 0, 0, 0, USB_MAX_EP0_SIZE,
-    0x83, 0x04, 0x11, 0xDF, 0x00, 0x01, 0, USBD_IDX_PRODUCT_STR, 0, 1,
+    // USB 2.10 让主机查询 BOS，设备版本升到 1.01 以区分旧版枚举记录。
+    18, USB_DESC_TYPE_DEVICE, 0x10, 0x02, 0, 0, 0, USB_MAX_EP0_SIZE,
+    0x83, 0x04, 0x11, 0xDF, 0x01, 0x01, 0, USBD_IDX_PRODUCT_STR, 0, 1,
 };
+
+// DFU 是单接口设备，兼容 ID 和接口 GUID 直接放在 MS OS 2.0 描述符集的设备层。
+// Windows 根据 WINUSB 加载系统驱动，浏览器通过接口 GUID 打开设备。
+static struct __attribute__((packed)) {
+    uint8_t header[10];
+    uint8_t compatible_id[20];
+    uint8_t property_header[8];
+    uint16_t property_name[21];
+    uint16_t data_length;
+    uint16_t guid[40];
+} ms_os_desc __attribute__((aligned(4))) = {
+    .header = {10, 0, 0, 0, 0, 0, 3, 6, sizeof(ms_os_desc), 0},
+    .compatible_id = {20, 0, 3, 0, 'W', 'I', 'N', 'U', 'S', 'B'},
+    // REG_MULTI_SZ 使用 UTF-16LE，GUID 字符串末尾有两个空字符。
+    .property_header = {132, 0, 4, 0, 7, 0, 42, 0},
+    .property_name = u"DeviceInterfaceGUIDs",
+    .data_length = 80,
+    .guid = u"{BA131D6D-B0DB-49D1-A859-DF30030CDBF6}\0",
+};
+_Static_assert(sizeof(ms_os_desc) == 162, "MS OS 2.0 descriptor size");
+
+static uint8_t bos_desc[] __attribute__((aligned(4))) = {
+    5, USB_DESC_TYPE_BOS, 33, 0, 1,
+    28, 0x10, 0x05, 0,  // Microsoft OS 2.0 Platform Capability
+    0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C,
+    0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F,
+    0, 0, 3, 6, sizeof(ms_os_desc), 0, MS_OS_VENDOR_CODE, 0,
+};
+
+static uint8_t *DFU_BosDesc(USBD_SpeedTypeDef speed, uint16_t *length)
+{
+    (void)speed;
+    *length = sizeof(bos_desc);
+    return bos_desc;
+}
 static uint8_t config_desc[] __attribute__((aligned(4))) = {
     9, USB_DESC_TYPE_CONFIGURATION, 27, 0, 1, 1, 0, 0x80, 50,
     // 接口 0，Alternate 0，DFU Mode，控制传输全部走 EP0。
@@ -93,6 +130,7 @@ static USBD_DescriptorsTypeDef descriptors = {
     .GetLangIDStrDescriptor = DFU_LangDesc,
     .GetProductStrDescriptor = DFU_ProductDesc,
     .GetInterfaceStrDescriptor = DFU_InterfaceDesc,
+    .GetBOSDescriptor = DFU_BosDesc,
 };
 
 static uint8_t DFU_ClassInit(USBD_HandleTypeDef *device, uint8_t config)
@@ -186,6 +224,11 @@ static uint8_t DFU_Upload(USBD_HandleTypeDef *device, USBD_SetupReqTypedef *req)
 
 static uint8_t DFU_Setup(USBD_HandleTypeDef *device, USBD_SetupReqTypedef *req)
 {
+    // Windows 枚举时通过 EP0 读取描述符，此时还没有进入 DFU 传输。
+    if (req->bmRequest == 0xC0U && req->bRequest == MS_OS_VENDOR_CODE &&
+        req->wIndex == 7U && req->wValue == 0U && req->wLength > 0U)
+        return USBD_CtlSendData(device, (uint8_t *)&ms_os_desc, MIN(req->wLength, sizeof(ms_os_desc)));
+
     if (req->wIndex != 0U)
         return DFU_Reject(device, req);
 

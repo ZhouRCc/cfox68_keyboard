@@ -356,9 +356,9 @@ void WS2812::press_loop() {
             }
         }
     }
-    for(int i = 0; i < LED_NUM; i ++)
+    // led_d_num：把“灯链序号”换算成“轴灯序号”，减去前面已经遇到的非轴灯数量。
+    for(int led_d_num = 0, i = 0; i < LED_NUM; i ++)
     {
-        int led_d_num = 0;
         if(led_type[i] == LED_Z) {
             if(press_pram.need_light[i - led_d_num]) {
                 if(press_pram.press_tick[i - led_d_num] == 0) {

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>cfox68 · 固件升级</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+    <header><div class="bar"><strong>cfox68</strong><span>键盘工具</span></div></header>
+    <main>
+        <h1>固件升级</h1>
+        <p class="intro">用 USB 数据线连接键盘，长按 <kbd>Fn</kbd> + <kbd>U</kbd> 两秒进入 DFU 模式。</p>
+        <div class="inputs">
+            <section>
+                <h2>键盘设备</h2>
+                <p id="device">等待连接</p>
+                <button id="connect" type="button">连接 DFU 设备</button>
+            </section>
+            <section>
+                <h2>应用固件</h2>
+                <p id="filename">请选择 firewarm-keyboard.bin（最多 96 KiB）</p>
+                <label class="picker">选择 BIN 文件<input type="file" id="file" accept=".bin"></label>
+            </section>
+        </div>
+        <section class="transfer">
+            <div class="heading"><h2>升级进度</h2><span id="percent">0%</span></div>
+            <progress id="progress" max="100" value="0" aria-label="当前阶段进度"></progress>
+            <p id="status" role="status">连接设备并选择固件后即可开始。</p>
+            <button id="write" class="primary" type="button" disabled>擦除并写入固件</button>
+            <p class="hint">开始后请保持 USB 连接。尚未擦除时，可按 Esc 退出 DFU。</p>
+        </section>
+        <details id="details"><summary>升级日志</summary><pre id="log"></pre><button type="button" id="save" disabled>导出 .log</button></details>
+    </main>
+</body>
+</html>
