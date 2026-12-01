@@ -30,7 +30,7 @@ typedef enum
     WS_FLASH_COLOR_LENGTH = 24,//led颜色的flash存储数据长度
 }ws_flash_def_e;//ws2812b的flash存储数据相关宏定义
 
-#define WS_FLASH_LENGTH LED_TYPE_NUM * 4
+#define WS_FLASH_LENGTH (LED_TYPE_NUM * 4)
 
 typedef enum
 {
@@ -44,7 +44,7 @@ typedef enum
 
 typedef struct
 {
-    uint32_t ptr;
+
     uint8_t data[WS_FLASH_LENGTH];
 }msg_flash_t;
 

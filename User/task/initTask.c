@@ -4,6 +4,7 @@
 #include "task/TopDefine.h"
 #include "task/userTask.h"
 #include "usb_device.h"
+#include "module/keymap.h"
 
 //任务与队列结构体
 robot_t robotStruct;
@@ -23,8 +24,8 @@ const osThreadAttr_t attr_key = {
 
 const osThreadAttr_t attr_flash = {
     .name = "flash",
-    .priority = osPriorityRealtime,
-    .stack_size = 128 * 4,
+    .priority = osPriorityNormal,
+    .stack_size = 1536,
 };
 
 /*********************/
@@ -36,6 +37,8 @@ const osThreadAttr_t attr_flash = {
 void initFunction(void *argument) 
 {
     (void)argument; /* 未使用argument，消除警告 */
+    Settings_Init();
+    Keymap_Init();
     MX_USB_DEVICE_Init();
     osKernelLock();
     /* 创建任务 */

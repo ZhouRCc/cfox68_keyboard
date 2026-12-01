@@ -54,14 +54,14 @@ typedef union {
 
 typedef struct
 {
-    /*存放灯光参数的flash首地址
+    /*追加记录中的灯光参数
     一个uint32表示一个led类型的灯光参数
     bit0表示是否开启
     bit1-3保留为1
     bit4-7表示led类型的模式
     bit8-31表示led类型的颜色
     */
-    uint32_t flash_addr;
+
     LED_Params ws_data[LED_TYPE_NUM];
 }ws_flash_t;//ws2812b相关flash
 

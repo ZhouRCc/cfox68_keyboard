@@ -47,7 +47,8 @@ extern "C" {
 #define HID_EPIN_SIZE                              8U
 #define HID_MEDIA_EPIN_SIZE                        2U
 
-#define USB_HID_CONFIG_DESC_SIZ                    59U
+#define USB_HID_CONFIG_DESC_SIZ                    84U
+#define HID_CONFIG_EP                              0x83U
 #define USB_HID_DESC_SIZ                           9U
 #define HID_KEY_REPORT_DESC_SIZE                   63U
 #define HID_AUDIO_REPORT_DESC_SIZE                 60U

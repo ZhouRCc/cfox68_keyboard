@@ -17,12 +17,19 @@ Windows 安装了 Python Launcher 时也可把 `python` 换成 `py -3`，Ubuntu 
 
 长按后 Fn 和 U 的轴灯可能保留切换前的颜色。网页连接时会读取真实 DFU 状态，显示“已确认 DFU 模式”就表示 Bootloader 已应答。Windows 10/11 会根据 Bootloader 1.01 的 USB 描述符自动加载 WinUSB。用旧版时，如果设备管理器里有 `cfox68 USB DFU` 但浏览器列表为空，并且设备没有驱动，可用 ST-LINK 更新 Bootloader。网页里的应用 BIN 只更新键盘应用。
 
-## 后续增加改键
+## 正常模式下改键
 
-`dfu.mjs` 管理 Bootloader 的 WebUSB 会话，只操作地址从 `0x08008000` 开始的应用分区。`keymap.mjs` 预留正常键盘模式的能力标志 `supported`，以及异步方法 `readLayer(layer)` 和 `writeLayer(layer, keys)`。层号从 0 开始，每层按矩阵行列排列（5 行 × 15 列）。后续可在应用固件增加独立的厂商自定义 HID 接口，并在此模块接入；标准 Boot Keyboard 接口继续供 BIOS 使用。当前版本仍通过固件的 `keymaps` 修改键位。
+1. 升级带有改键功能的应用 BIN，恢复正常打字模式。点击页面右上角 **键位设置**，也可直接打开 <http://localhost:8000/keys.html>。
+2. 点击 **连接键盘**，选择基础层或 Fn 层，再点击对应的实体键。例如主键选 **T**，同时勾选 **左 Ctrl** 和 **左 Alt**，即可一键发送 Ctrl + Alt + T。
+3. **仅应用到 RAM** 可立即试键。**保存到键盘** 同时应用两层并校验 Flash。**载入出厂键位** 先填入编辑器，再由你决定应用或保存。普通键、音量、亮度、灯效、Fn 和自定义功能均可映射。
+4. 日常 DFU 或仅烧录应用 ELF 会保留配置。建议首次实板验证时先临时改一个键，测试按下和松开，再保存、重启，并在 BIOS 或双系统启动菜单确认方向键与 Enter。
 
-使用 Node.js 运行 DFU 协议回归测试：
+旧版应用每次保存灯效都会擦除 Sector 5。如果降级回旧版并调灯，旧版会清掉新格式的键位记录。
+
+`keymap.mjs` 通过 WebHID 在接口 2 上交换 40 字节的 Feature Report（Usage Page `0xFF68`，Usage 1，无报告 ID）。每行传输 15 组“键值 + 修饰位”。两层的十行全部到齐才允许提交，网页收到固件确认后显示保存成功。USB 升级继续使用 `dfu.mjs`。
+
+在项目根目录运行网页协议回归测试：
 
 ```sh
-node --test web/test/dfu.test.mjs
+node --test web/test/dfu.test.mjs web/test/keymap.test.mjs
 ```

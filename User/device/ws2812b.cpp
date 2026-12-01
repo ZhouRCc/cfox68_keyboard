@@ -1,5 +1,5 @@
 #include "device/ws2812b.h"
-#include "device/FlashDrv.h"
+#include "device/settings.h"
 #include "task/userTask.h"
 #include <string.h>
 // 设置所有LED的类型
@@ -41,9 +41,9 @@ WS2812::WS2812() {
 
 void WS2812::ws2812Init() {
 
-    ws_flash.flash_addr = ADDR_FLASH_SECTOR_5;  // 灯效配置和 DFU 固件使用不同的扇区
+    if (!Settings_Read(SETTINGS_LIGHT, ws_flash.ws_data))
+        memset(ws_flash.ws_data, 0xff, sizeof(ws_flash.ws_data));
     for(int i = 0; i < LED_TYPE_NUM; i++) {
-        ws_flash.ws_data[i].value = Read_Flash_Uint32(ws_flash.flash_addr + i * 4);
         if (ws_flash.ws_data[i].fields.mode >= MODE_NUM) {
             // 第一次启动时配置区为空，先使用默认颜色和常亮模式。
             ws_flash.ws_data[i].fields.is_on = 1;
@@ -382,7 +382,7 @@ void WS2812::press_loop() {
 }
 
 void WS2812::update_flash() {
-    msg_flash.ptr = ws_flash.flash_addr;
+    // Flash 任务合并连续的灯效调整，停止操作后再追加记录。
     for (int i = 0; i < LED_TYPE_NUM; i++)
     {
         uint32_t value = ws_flash.ws_data[i].value;  // 读取union中的value

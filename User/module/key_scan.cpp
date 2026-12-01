@@ -1,4 +1,5 @@
 #include "key_scan.hpp"
+#include "module/keymap.h"
 #include "main.h"
 #include "usbd_hid.h"
 #include <cmsis_os2.h>
@@ -7,7 +8,7 @@
 #include "task/userTask.h"
 extern USBD_HandleTypeDef hUsbDeviceFS;  // 外部声明USB设备句柄
 
-const uint8_t keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
+extern const uint8_t keymaps[KEYMAP_LAYERS][MATRIX_ROWS][MATRIX_COLS] = {
 {
 {KC_ESC,  KC_1,    KC_2,   KC_3,  KC_4,  KC_5,   KC_6,   KC_7,   KC_8,   KC_9,    KC_0,    KC_MINS, KC_EQL,  KC_BSPC, KC_GRV},
 {KC_TAB,  KC_Q,    KC_W,   KC_E,  KC_R,  KC_T,   KC_Y,   KC_U,   KC_I,   KC_O,    KC_P,    KC_LBRC, KC_RBRC, KC_BSLS, KC_DEL},
@@ -59,6 +60,7 @@ KeyScan::KeyScan() {
 
 // 按键扫描函数
 void KeyScan::operator()() {
+    Keymap_Snapshot(scan_keys);
     const uint32_t now = HAL_GetTick();
     const uint32_t debounce_ms = 8;
     key_buff.key_count = 0;
@@ -80,7 +82,7 @@ void KeyScan::operator()() {
 
             if (key_press_buffer[row][col])
             {
-                if (keymaps[0][row][col] == MO_1)
+                if (scan_keys[0][row][col].code == MO_1)
                     key_buff.fn_pressed = true;
                 if (key_buff.key_count < sizeof(key_buff.col)) {
                     key_buff.col[key_buff.key_count] = col;
@@ -106,7 +108,9 @@ void KeyScan::process_and_send_keys() {
     memset(rgb_key.rgb_array, 0, sizeof(rgb_key.rgb_array));//清空rgb数组
     // 遍历缓冲区中的按键
     for (int i = 0; i < key_buff.key_count; i++) {
-        uint8_t key = keymaps[key_buff.fn_pressed][key_buff.row[i]][key_buff.col[i]];
+        key_binding_t binding = scan_keys[key_buff.fn_pressed][key_buff.row[i]][key_buff.col[i]];
+        uint8_t key = binding.code;
+        hid_report.report.modifier |= binding.modifiers;  // 同一次报告发送组合键的全部修饰位
         
         if (key == KC_DFU) {
             dfu_key = true;
@@ -124,9 +128,7 @@ void KeyScan::process_and_send_keys() {
         }
         else{
             // 如果是普通按键，存入报告数组（最多6个按键）
-            if (key != KC_NO && keys_index < 6) {
-                hid_report.report.keys[keys_index++] = key;
-            }
+            add_report_key(key, &keys_index);
         }
     }
     // Fn 和 U 同时按满两秒才请求复位，松开任意一个键就重新计时。
@@ -224,6 +226,14 @@ uint8_t KeyScan::get_modifier_mask(uint8_t key) {
 }
 
 
+// 多个轴可以映射到同一主键。同一个 HID 键值只占一个位置。
+void KeyScan::add_report_key(uint8_t key, uint8_t *count) {
+    if (key == KC_NO || *count >= sizeof(hid_report.report.keys)) return;
+    for (uint8_t i = 0; i < *count; ++i)
+        if (hid_report.report.keys[i] == key) return;
+    hid_report.report.keys[(*count)++] = key;
+}
+
 void KeyScan::process_custom_keys(uint8_t key, uint8_t* index) {
     switch (key)
     {
@@ -231,18 +241,18 @@ void KeyScan::process_custom_keys(uint8_t key, uint8_t* index) {
             if(key_buff.fn_pressed) 
                 hid_report.report.modifier |= get_modifier_mask(KC_RSFT);
             hid_report.report.modifier |= get_modifier_mask(KC_LCTL);
-            if (*index < 6) hid_report.report.keys[(*index)++] = KC_V;
+            add_report_key(KC_V, index);
             break;
         case KC_COPY:
             if(key_buff.fn_pressed) 
                 hid_report.report.modifier |= get_modifier_mask(KC_RSFT);
             hid_report.report.modifier |= get_modifier_mask(KC_LCTL);
-            if (*index < 6) hid_report.report.keys[(*index)++] = KC_C;
+            add_report_key(KC_C, index);
             break;
         case KC_SHELL:
             hid_report.report.modifier |= get_modifier_mask(KC_LALT);
             hid_report.report.modifier |= get_modifier_mask(KC_LCTL);
-            if (*index < 6) hid_report.report.keys[(*index)++] = KC_T;
+            add_report_key(KC_T, index);
             break;
         case KC_RSET:
             HAL_NVIC_SystemReset();

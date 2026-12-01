@@ -45,6 +45,7 @@ EndBSPDependencies */
 
 /* Includes ------------------------------------------------------------------*/
 #include "usbd_hid.h"
+#include "module/keymap.h"
 #include "usbd_ctlreq.h"
 #include "usbd_ioreq.h"
 #include <string.h>
@@ -107,13 +108,31 @@ static uint8_t *USBD_HID_GetDeviceQualifierDesc(uint16_t *length);
   * @{
   */
 
+// 配置接口使用厂商 Usage Page 0xFF68。读写 Feature Report 都走 EP0。
+static uint8_t config_descriptor[] = {
+  0x06, 0x68, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x09, 0x02,
+  0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, KEYMAP_REPORT_SIZE,
+  0xb1, 0x02, 0xc0
+};
+static uint8_t config_rx[KEYMAP_REPORT_SIZE] __attribute__((aligned(4)));
+static uint8_t config_tx[KEYMAP_REPORT_SIZE] __attribute__((aligned(4)));
+
+static uint8_t HID_ConfigRx(USBD_HandleTypeDef *pdev)
+{
+  if (pdev->request.bmRequest == 0x21 && pdev->request.bRequest == USBD_HID_REQ_SET_REPORT &&
+      pdev->request.wIndex == 2 && pdev->request.wValue == 0x0300 &&
+      USBD_LL_GetRxDataSize(pdev, 0) == KEYMAP_REPORT_SIZE)
+    Keymap_Request(config_rx);
+  return USBD_OK;
+}
+
 USBD_ClassTypeDef USBD_HID =
 {
   USBD_HID_Init,
   USBD_HID_DeInit,
   USBD_HID_Setup,
   NULL,              /* EP0_TxSent */
-  NULL,              /* EP0_RxReady */
+  HID_ConfigRx,      /* EP0_RxReady */
   USBD_HID_DataIn,   /* DataIn */
   NULL,              /* DataOut */
   NULL,              /* SOF */
@@ -140,7 +159,7 @@ __ALIGN_BEGIN static uint8_t USBD_HID_CfgDesc[USB_HID_CONFIG_DESC_SIZ] __ALIGN_E
   USB_DESC_TYPE_CONFIGURATION,                        /* bDescriptorType: Configuration */
   USB_HID_CONFIG_DESC_SIZ,                            /* wTotalLength: Bytes returned */
   0x00,
-  0x02,                                               /* bNumInterfaces: 2 interfaces */
+  0x03,                                               /* 键盘、媒体、配置 */
   0x01,                                               /* bConfigurationValue: Configuration value */
   0x00,                                               /* iConfiguration: Index of string descriptor
                                                          describing the configuration */
@@ -214,6 +233,9 @@ __ALIGN_BEGIN static uint8_t USBD_HID_CfgDesc[USB_HID_CONFIG_DESC_SIZ] __ALIGN_E
   HID_MEDIA_EPIN_SIZE,                                /* wMaxPacketSize */
   0x00,
   HID_FS_BINTERVAL,                                   /* bInterval: Polling Interval */
+  9, USB_DESC_TYPE_INTERFACE, 2, 0, 1, 3, 0, 0, 0,
+  9, HID_DESCRIPTOR_TYPE, 0x11, 1, 0, 1, HID_REPORT_DESC, sizeof(config_descriptor), 0,
+  7, USB_DESC_TYPE_ENDPOINT, HID_CONFIG_EP, 3, 8, 0, HID_FS_BINTERVAL,
 };
 
 #endif /* USE_USBD_COMPOSITE  */
@@ -393,6 +415,9 @@ static uint8_t USBD_HID_Init(USBD_HandleTypeDef *pdev, uint8_t cfgidx)
   (void)USBD_LL_OpenEP(pdev, HIDInEpAddAudio, USBD_EP_TYPE_INTR, HID_MEDIA_EPIN_SIZE);
   pdev->ep_in[HIDInEpAddAudio & 0xFU].is_used = 1U;
 
+  (void)USBD_LL_OpenEP(pdev, HID_CONFIG_EP, USBD_EP_TYPE_INTR, 8);
+  pdev->ep_in[3].is_used = 1U;
+  pdev->ep_in[3].bInterval = HID_FS_BINTERVAL;
   memset(hhid, 0, sizeof(*hhid));
   hhid->Protocol = 1U;  // USB 复位后默认使用 Report Protocol
   hhid->IdleState[0] = 125U;  // 键盘空闲时每 500 ms 重发一次
@@ -417,6 +442,9 @@ static uint8_t USBD_HID_DeInit(USBD_HandleTypeDef *pdev, uint8_t cfgidx)
 #endif /* USE_USBD_COMPOSITE */
 
   /* Close HID EPs */
+  (void)USBD_LL_CloseEP(pdev, HID_CONFIG_EP);
+  pdev->ep_in[3].is_used = 0U;
+  pdev->ep_in[3].bInterval = 0U;
   (void)USBD_LL_CloseEP(pdev, HIDInEpAdd);
   pdev->ep_in[HIDInEpAdd & 0xFU].is_used = 0U;
   pdev->ep_in[HIDInEpAdd & 0xFU].bInterval = 0U;
@@ -450,6 +478,7 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
   uint8_t *pbuf;
   static uint16_t status_info = 0U;
   uint8_t report_id = LOBYTE(req->wValue);
+  if (req->wIndex >= 3U) goto invalid_request;
 
   if (hhid == NULL && !(req->bmRequest == 0x81U && req->bRequest == USB_REQ_GET_DESCRIPTOR))
   {
@@ -498,6 +527,11 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
 
         case USBD_HID_REQ_GET_REPORT:
           if (req->bmRequest != 0xA1U) goto invalid_request;
+          if (req->wIndex == 2U && req->wValue == 0x0300U) {
+            Keymap_Reply(config_tx);
+            ret = USBD_CtlSendData(pdev, config_tx, MIN(req->wLength, KEYMAP_REPORT_SIZE));
+            break;
+          }
           if (req->wIndex == 0U && req->wValue == 0x0200U)
           {
             pbuf = (uint8_t *)&hhid->keyboardLeds;
@@ -519,6 +553,11 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
           break;
 
         case USBD_HID_REQ_SET_REPORT:
+          if (req->bmRequest == 0x21U && req->wIndex == 2U && req->wValue == 0x0300U &&
+              req->wLength == KEYMAP_REPORT_SIZE) {
+            ret = USBD_CtlPrepareRx(pdev, config_rx, KEYMAP_REPORT_SIZE);
+            break;
+          }
           // BIOS 通过 EP0 写入一个字节的 Num Lock / Caps Lock 等指示灯状态。
           if (req->bmRequest != 0x21U || req->wIndex != 0U ||
               req->wValue != 0x0200U || req->wLength != 1U)
@@ -549,7 +588,13 @@ static uint8_t USBD_HID_Setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *re
           break;
 
         case USB_REQ_GET_DESCRIPTOR:
-          if (req->wIndex == 0)  // 键盘接口
+          if (req->wIndex == 2 && req->wValue == (HID_REPORT_DESC << 8)) {
+            pbuf = config_descriptor;
+            len = MIN(req->wLength, sizeof(config_descriptor));
+          } else if (req->wIndex == 2 && req->wValue == (HID_DESCRIPTOR_TYPE << 8)) {
+            pbuf = USBD_HID_CfgDesc + 68;  // 配置接口 HID 描述符
+            len = MIN(req->wLength, USB_HID_DESC_SIZ);
+          } else if (req->wIndex == 0)  // 键盘接口
           {
             if ((req->wValue >> 8) == HID_REPORT_DESC)
             {

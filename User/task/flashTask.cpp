@@ -1,32 +1,26 @@
 #include "task/userTask.h"
-#include <cmsis_os2.h>
-#include "device/FlashDrv.h"
-#include "main.h"
-#include "task/TopDefine.h"
-
-// #define FLASH_DEBUG
-#ifdef FLASH_DEBUG
-uint32_t flash_data[2];
-#endif
-msg_flash_t flash_msg;
+#include "module/keymap.h"
+#include "device/settings.h"
 
 void FunctionFlash(void *argument)
 {
-    (void)argument; /* 未使用argument，消除警告 */
-    const uint32_t delay_tick = osKernelGetTickFreq() / TASK_FREQ_FLASH;
-    uint32_t tick = osKernelGetTickCount();
-    while(1)
-    {
-        if(osMessageQueueGet(robotStruct.msgq.q_flash_send, &flash_msg, nullptr, 0) == osOK)
-        {
-            FlashDrv_Write(flash_msg.ptr, flash_msg.data, WS_FLASH_LENGTH );
-#ifdef FLASH_DEBUG
-            flash_data[0] = Read_Flash_Uint32(flash_msg.ptr);
-            flash_data[1] = Read_Flash_Uint32(flash_msg.ptr + 4);
-#endif
+    (void)argument;
+    msg_flash_t light;
+    bool dirty = false;
+    uint32_t changed = 0;
+    const uint32_t ticks = osKernelGetTickFreq();
+    while (1) {
+        Keymap_Poll();
+        if (osMessageQueueGet(robotStruct.msgq.q_flash_send, &light, nullptr, 0) == osOK) {
+            dirty = true;
+            changed = osKernelGetTickCount();
         }
-        tick += delay_tick;
-        osDelayUntil(tick);
+        // 调灯立即生效，停止调整两秒后只保存最后的颜色和模式。
+        if (dirty && osKernelGetTickCount() - changed >= 2U * ticks) {
+            dirty = !Settings_Save(SETTINGS_LIGHT, light.data);
+            changed = osKernelGetTickCount();
+        }
+        osDelay((ticks + 99U) / 100U);
     }
 }
 

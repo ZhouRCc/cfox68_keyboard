@@ -2,8 +2,7 @@
 
 #include "stdint.h"
 
-#define MATRIX_ROWS 5
-#define MATRIX_COLS 15
+#include "device/settings.h"
 #ifdef SYS_DEFINE
 #include SYS_DEFINE
 #endif
@@ -165,9 +164,11 @@ private:
     void process_and_send_keys();
     void process_rgb();
     void process_custom_keys(uint8_t key, uint8_t* index);
+    void add_report_key(uint8_t key, uint8_t *count);
     void msg_send();
     void update_msg();
 
+    keymap_t scan_keys;   // 一轮扫描使用同一份键位，避免切换 Fn 层时读到半份配置
     msg_key_t msg_key;
     bool key_press_buffer[MATRIX_ROWS][MATRIX_COLS] = {0};
     bool raw_pressed[MATRIX_ROWS][MATRIX_COLS] = {0};  // 上一轮的引脚电平

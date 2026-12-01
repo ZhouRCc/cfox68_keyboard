@@ -172,7 +172,7 @@ __ALIGN_BEGIN uint8_t USBD_FS_DeviceDesc[USB_LEN_DEV_DESC] __ALIGN_END =
   HIBYTE(USBD_VID),           /*idVendor*/
   LOBYTE(USBD_PID_FS),        /*idProduct*/
   HIBYTE(USBD_PID_FS),        /*idProduct*/
-  0x00,                       /*bcdDevice rel. 2.00*/
+  0x01,                       /* bcdDevice 2.01：新增正常模式的配置 HID */
   0x02,
   USBD_IDX_MFC_STR,           /*Index of manufacturer  string*/
   USBD_IDX_PRODUCT_STR,       /*Index of product string*/
@@ -387,9 +387,10 @@ uint8_t * USBD_FS_USR_BOSDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
   */
 static void Get_SerialNum(void)
 {
-  uint32_t deviceserial0;
-  uint32_t deviceserial1;
-  uint32_t deviceserial2;
+  // 浏览器根据设备标识记住 HID 授权，复位后仍使用同一芯片序列号。
+  uint32_t deviceserial0 = *(const volatile uint32_t *)DEVICE_ID1;
+  uint32_t deviceserial1 = *(const volatile uint32_t *)DEVICE_ID2;
+  uint32_t deviceserial2 = *(const volatile uint32_t *)DEVICE_ID3;
 
   deviceserial0 += deviceserial2;
 

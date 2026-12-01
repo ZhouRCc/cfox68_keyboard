@@ -42,5 +42,26 @@ progress::-webkit-progress-value { background: #267155; }
 button:disabled, .picker:has(input:disabled) { opacity: .48; cursor: default; }
 .hint { margin-top: .8rem; color: #52665c; font-size: .86rem; }
 summary { cursor: pointer; font-weight: 600; }
+.bar nav { margin-left: auto; }
+.bar a { color: #e9fff2; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; margin: 1rem 0; }
+#editor { padding: 0; margin: 0; min-width: 0; border: 0; }
+select { font: inherit; padding: .35rem; color: inherit; border: 1px solid #a5bbae; border-radius: .4rem; background: white; }
+.board-scroll { overflow-x: auto; margin-top: 1rem; }
+#board { min-width: 43rem; }
+.keyrow { display: flex; gap: 3px; margin-bottom: 4px; }
+.keycap { flex: 1 1 0; min-width: 0; height: 3.4rem; display: grid; text-align: left; padding: .24rem; }
+.keycap.wide { flex-grow: 1.7; }
+.keycap.space { flex-grow: 6; }
+.keycap small, .keycap b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keycap small { font-size: .64rem; font-weight: normal; }
+.keycap b { font-size: .78rem; }
+.keycap[aria-pressed=true] { color: white; background: #245c48; }
+.binding { margin-top: 1rem; }
+.binding h2 { margin-bottom: .7rem; }
+#mods { margin: .8rem 0; border: 1px solid #ced9d0; border-radius: .45rem; }
+#mods label { display: inline-flex; align-items: center; gap: .25rem; margin: .15rem .65rem .15rem 0; }
+#preview { overflow-wrap: anywhere; }
+#mods:disabled { opacity: .45; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow: auto; font: .86rem/1.65 Consolas, monospace; }
 @media (max-width: 36rem) { .inputs { grid-template-columns: 1fr; } section, details { padding: 1.15rem; } }

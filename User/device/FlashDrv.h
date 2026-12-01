@@ -19,6 +19,7 @@
 /* Includes                                                                  */
 /*****************************************************************************/
 #include "main.h"
+#include <stdbool.h>
  
 #ifdef __cplusplus
 extern "C" {
@@ -33,15 +34,11 @@ extern "C" {
 #define ADDR_FLASH_SECTOR_6     ((uint32_t)0x08040000) /* Base address of Sector 6, 128 Kbytes */
 #define ADDR_FLASH_SECTOR_7     ((uint32_t)0x08060000) /* Base address of Sector 7, 128 Kbytes */
  
-HAL_StatusTypeDef FlashDrv_Write(uint32_t Addr, uint8_t *source, uint32_t length);
-uint32_t FlashDrv_read(uint32_t Addr, uint8_t *source, uint32_t length);
-uint32_t Find_Last_NonEmpty_Address(uint32_t startAddr, uint32_t endAddr);
-uint32_t Read_Flash_Uint32(uint32_t address);
- 
+#define SETTINGS_CAPACITY (128U * 1024U)
+const uint8_t *FlashDrv_Data(void);
+bool FlashDrv_Erase(void);
+bool FlashDrv_Program(uint32_t offset, const void *data, uint32_t length);
+
 #ifdef __cplusplus
 }
-#endif   
- 
-
- 
- 
+#endif
