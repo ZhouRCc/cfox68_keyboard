@@ -25,6 +25,20 @@ class ConfigDevice {
     }
 }
 
+test("读取带零号前缀的 Windows 配置报告，保留事务字段的正确偏移",async()=>{
+    const device = new ConfigDevice();
+    const read = device.receiveFeatureReport.bind(device);
+    device.receiveFeatureReport = async id => {
+        const view = await read(id);
+        const buffer = new Uint8Array(44);
+        buffer.set(new Uint8Array(view.buffer),4);
+        return new DataView(buffer.buffer,3,41);
+    };
+    const session = new KeymapSession(device);
+    await session.open();
+    assert.equal((await session.command(2,4,0x12345678))[0],8);
+});
+
 test("两层完整提交，组合键和事务编号随行传输", async () => {
     const device = new ConfigDevice(), session = new KeymapSession(device);
     await session.open();

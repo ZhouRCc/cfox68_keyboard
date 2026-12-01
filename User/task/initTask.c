@@ -5,6 +5,7 @@
 #include "task/userTask.h"
 #include "usb_device.h"
 #include "module/keymap.h"
+#include "module/lighting.h"
 
 //任务与队列结构体
 robot_t robotStruct;
@@ -39,6 +40,7 @@ void initFunction(void *argument)
     (void)argument; /* 未使用argument，消除警告 */
     Settings_Init();
     Keymap_Init();
+    Lighting_Init();
     MX_USB_DEVICE_Init();
     osKernelLock();
     /* 创建任务 */
@@ -49,8 +51,6 @@ void initFunction(void *argument)
     robotStruct.thread.flash =
         osThreadNew(FunctionFlash, NULL, &attr_flash);
 
-    robotStruct.msgq.q_flash_send =
-        osMessageQueueNew(1, sizeof(msg_flash_t), NULL);
     robotStruct.msgq.q_key_press =
         osMessageQueueNew(1, sizeof(msg_key_t), NULL);
     

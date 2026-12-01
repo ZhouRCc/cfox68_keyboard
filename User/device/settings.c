@@ -1,6 +1,7 @@
 #include "device/settings.h"
 #include "device/FlashDrv.h"
 #include <string.h>
+#include "module/lighting.h"
 
 // 前 8 字节保留给旧版灯效。新记录从偏移 16 开始，按 16 字节边界追加。
 // 首字含格式版本和类型；随后是 CRC32、数据，最后才写完成标记。
@@ -11,16 +12,22 @@ _Static_assert(sizeof(keymap_t) == 300 && WS_FLASH_LENGTH == 8, "update settings
 static uint32_t next_offset;
 static uint8_t light[WS_FLASH_LENGTH];
 static keymap_t keys;
-static bool valid[2];
+_Static_assert(sizeof(light_config_t) == 224, "lighting record size");
+// 兼容旧版原始 RGB 记录，后续只追加相对亮度记录。
+static light_config_t original_rgb, relative_rgb;
+static bool valid[SETTINGS_COUNT];
 static bool needs_rebuild;
 
 static size_t payload_size(settings_type_t type)
 {
+    if (type == SETTINGS_RGB || type == SETTINGS_RGB_RELATIVE) return sizeof(light_config_t);
     return type == SETTINGS_LIGHT ? sizeof(light) : sizeof(keys);
 }
 
 static void *cached(settings_type_t type)
 {
+    if (type == SETTINGS_RGB) return &original_rgb;
+    if (type == SETTINGS_RGB_RELATIVE) return &relative_rgb;
     return type == SETTINGS_LIGHT ? (void *)light : (void *)keys;
 }
 
@@ -53,7 +60,7 @@ void Settings_Init(void)
     for (uint32_t pos = JOURNAL_START; pos + 16U <= SETTINGS_CAPACITY; ) {
         uint32_t tag;
         memcpy(&tag, base + pos, 4);
-        if (tag != TAG_V1 && tag != (TAG_V1 + SETTINGS_KEYS)) {
+        if (tag < TAG_V1 || tag >= TAG_V1 + SETTINGS_COUNT) {
             // 首字编程中掉电也可能留下半写的数据，跳过用过的槽。
             for (unsigned i = 0; i < 16; ++i)
                 if (base[pos+i] != 0xff) next_offset = pos + 16U;
@@ -104,12 +111,12 @@ bool Settings_Save(settings_type_t type, const void *data)
     if (!needs_rebuild && valid[type] && memcmp(cached(type), data, length) == 0)
         return true;
     if (needs_rebuild || record_size(length) > SETTINGS_CAPACITY - next_offset) {
-        // 单扇区整理时，先把另一类有效配置从 RAM 写回，再提交本次配置。
+        // 单扇区整理时，先把其他有效配置从 RAM 写回，再提交本次配置。
         needs_rebuild = true;
         if (!FlashDrv_Erase()) return false;
         next_offset = JOURNAL_START;
-        settings_type_t other = type == SETTINGS_LIGHT ? SETTINGS_KEYS : SETTINGS_LIGHT;
-        if (valid[other] && !append(other, cached(other))) return false;
+        for (settings_type_t other = SETTINGS_LIGHT; other < SETTINGS_COUNT; ++other)
+            if (other != type && valid[other] && !append(other, cached(other))) return false;
         if (!append(type, data)) return false;
         needs_rebuild = false;
     } else if (!append(type, data)) {

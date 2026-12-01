@@ -1,6 +1,7 @@
 #include "module/keymap.h"
 #include "module/key_scan.hpp"
 #include "main.h"
+#include "module/lighting.h"
 #include <string.h>
 
 extern const uint8_t keymaps[KEYMAP_LAYERS][MATRIX_ROWS][MATRIX_COLS];
@@ -65,6 +66,8 @@ static uint8_t command(uint8_t *packet)
     uint32_t token;
     memcpy(&token, packet + 4, sizeof(token));
     uint8_t *data = packet + 8;
+    if (packet[0] >= LIGHT_OPEN && packet[0] <= LIGHT_UNDO)
+        return Lighting_Command(packet[0], line, token, data);
     switch (packet[0]) {
     case INFO:
         memcpy(data, "CF68", 4);
@@ -72,6 +75,7 @@ static uint8_t command(uint8_t *packet)
         data[5] = KEYMAP_LAYERS;
         data[6] = MATRIX_ROWS;
         data[7] = MATRIX_COLS;
+        data[8] = 2; // RGB 表示上限以内的相对颜色，灯带输出由固件限幅
         return OK;
     case READ_ROW:
     case DEFAULT_ROW:

@@ -195,7 +195,7 @@ void KeyScan::process_rgb()
             if(rgb_key.rgb_key_cnt[i] <= 100){
                 rgb_key.rgb_key_cnt[i] ++;
             }else if(rgb_key.rgb_key_cnt[i] > 100 && rgb_key.rgb_key_cnt[i] <= 1000){
-                osThreadFlagsSet(robotStruct.thread.rgb, (1 << i));
+                osThreadFlagsSet(robotStruct.thread.flash, (1 << i));
                 rgb_key.rgb_key_cnt[i] = 1200;
             }else{
                 ;

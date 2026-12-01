@@ -176,3 +176,155 @@ assert cmd(2,1)[1][:30] == rows[1]
 assert call("Settings_Read",0,scratch)
 assert bytes(cpu.mem_read(scratch,8)) == struct.pack("<II",103,103)
 print("PASS HID descriptors and Feature Reports, combo press/release, RAM-only apply, saved restart, legacy lighting, interrupted append and full-sector compaction")
+
+# 旧灯效迁移、网页分页预览、底灯模式限制与快捷键的保存互不干扰。
+legacy_mode = bytes.fromhex("1f3020102f120c06")
+cpu.mem_write(scratch, legacy_mode)
+assert call("Settings_Save",0,scratch)
+call("Lighting_Init")
+token = 0x12340801
+def open_lights():
+    assert cmd(16,token=token)[0] == 0
+    return bytearray(b"".join(cmd(17,p,token)[1] for p in range(7)))
+def send_lights(snapshot, op):
+    for p in range(7):
+        assert cmd(18,p,token,snapshot[32*p:32*p+32])[0] == 0
+    return cmd(op,token=token)[0]
+live = open_lights()
+assert live[:10] == bytes.fromhex("010155aaff0101204060")
+live[6] = 2
+count = len(writes)
+assert send_lights(live,19) == 2 and send_lights(live,20) == 2
+assert len(writes) == count
+live[6] = 1
+live[10] = 1
+live[19:22] = bytes.fromhex("ff0080")  # Esc 的物理灯
+assert send_lights(live,19) == 0 and len(writes) == count
+assert cmd(21,token=token)[0] == 0
+assert open_lights()[10] == 0
+assert send_lights(live,20) == 0
+call("Settings_Init")
+call("Lighting_Init")
+assert open_lights() == live
+
+# 捕获 DMA 的 GRB 波形。正在传输时，修改配置不能改写旧帧。
+frames = []
+def transfer(timer, channel, addr, words):
+    assert words == 64 + 24*74 + 1
+    frames.append((addr,bytes(cpu.mem_read(addr,4*words))))
+    return 0
+def colors(frame):
+    words = struct.unpack("<"+str(64+24*74+1)+"I",frame)
+    assert words[:64] == (0,)*64 and words[-1] == 0
+    bits = words[64:-1]
+    assert set(bits) <= {29,59}
+    return [sum((v==59)<<(23-i) for i,v in enumerate(bits[p:p+24])) for p in range(0,len(bits),24)]
+hook("osMessageQueueGet",lambda *_:0)
+hook("HAL_TIM_PWM_Start_DMA",transfer)
+hook("HAL_TIM_PWM_Stop_DMA",lambda *_:0)
+def draw(): call("_ZN6WS28126wsLoopEv",symbols["rgb"])
+def finish_frame(): call("HAL_TIM_PWM_PulseFinishedCallback",symbols["htim2"])
+draw()
+first = colors(frames[-1][1])
+assert first[0] == 0x003018 and first[1] == 0x201030 and first[-1] == 0x0c0612
+live[2:5] = bytes([0,255,0])
+assert send_lights(live,19) == 0
+draw()
+assert len(frames)==1 and bytes(cpu.mem_read(frames[0][0],len(frames[0][1]))) == frames[0][1]
+finish_frame()
+draw()
+second = colors(frames[-1][1])
+assert len(frames)==2 and second[0]==first[0] and second[1]==0x300000
+finish_frame()
+draw()
+assert len(frames)==2
+
+# 网页直发满量程白色，两组共享固件上限，旧底灯颜色再暗也可以调回全亮。
+live[2:5] = live[7:10] = live[19:22] = bytes([255]*3)
+assert send_lights(live,19) == 0
+draw()
+assert colors(frames[-1][1]) == [0x202020]*74
+finish_frame()
+
+# 已排队的实体快捷键保存的是自己的快照；试色不延长或污染这次保存。
+call("Lighting_Hotkeys",1,100)
+assert cmd(19,token=token)[0] == 5
+current = open_lights()
+assert current[0]==0 and current[2:5]==bytes.fromhex("55aaff")
+current[0] = 1
+current[2:5] = bytes.fromhex("778899")
+assert send_lights(current,19)==0
+count = len(writes)
+call("Lighting_Hotkeys",0,2099)
+assert len(writes)==count
+call("Lighting_Hotkeys",0,2100)
+assert len(writes)>count
+call("Settings_Init")
+call("Lighting_Init")
+saved = open_lights()
+assert saved[0]==0 and saved[2:5]==bytes.fromhex("55aaff") and saved[19:22]==bytes.fromhex("ff0080")
+# 追加区满后，整理仍须保留第三类（整组及逐键灯效）和键位。
+cpu.mem_write(sector+len(blank)-16,b"\x00"*16)
+call("Settings_Init")
+saved[0] = 1
+saved[2:5] = bytes([0,0,64])
+assert send_lights(saved,20) == 0
+call("Settings_Init")
+call("Lighting_Init")
+call("Keymap_Init")
+assert open_lights()==saved and cmd(2,1)[1][:30]==rows[1]
+draw()
+assert colors(frames[-1][1])[1] == 12
+finish_frame()
+saved[2:5] = bytes([0,0,255])
+assert send_lights(saved,19) == 0
+draw()
+assert colors(frames[-1][1])[1] == 48
+finish_frame()
+
+# 模拟另一块板子只存有旧版原始 RGB，含黑色独立键和较暗的底灯。
+cpu.mem_write(sector,blank)
+call("Settings_Init")
+old = bytearray(saved)
+old[2:5], old[7:10], old[19:22] = bytes([255]*3), bytes([4,0,0]), bytes(3)
+cpu.mem_write(scratch,bytes(old))
+assert call("Settings_Save",2,scratch)
+call("Settings_Init")
+call("Lighting_Init")
+uniform = open_lights()
+draw()
+assert colors(frames[-1][1]) == [0] + [0x202020]*67 + [0x000400]*6
+finish_frame()
+uniform[2:5] = uniform[7:10] = uniform[19:22] = bytes([255]*3)
+assert send_lights(uniform,19) == 0
+draw()
+assert colors(frames[-1][1]) == [0x202020]*74
+finish_frame()
+uniform[2:5] = uniform[7:10] = uniform[19:22] = bytes([0,255,0])
+assert send_lights(uniform,19) == 0
+draw()
+assert colors(frames[-1][1]) == [0x300000]*74
+finish_frame()
+
+# 关灯只改变组开关。选择底灯时的快捷键提示也不能点亮已经关闭的组。
+uniform[5] = 0
+assert send_lights(uniform,19) == 0
+call("Lighting_Hotkeys",8,100)
+tick = 650
+draw()
+assert colors(frames[-1][1]) == [0x300000]*68 + [0]*6
+finish_frame()
+uniform[0] = 0
+assert send_lights(uniform,20) == 0
+call("Settings_Init")
+call("Lighting_Init")
+assert open_lights() == uniform
+draw()
+assert colors(frames[-1][1]) == [0]*74
+finish_frame()
+uniform[0] = uniform[5] = 1
+assert send_lights(uniform,19) == 0
+tick = 3200
+draw()
+assert colors(frames[-1][1]) == [0x300000]*74
+print("PASS lighting migration, invalid underglow, preview/undo/save, physical key overrides, DMA frame ownership, deferred shortcut save and compaction")

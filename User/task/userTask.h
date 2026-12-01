@@ -29,7 +29,7 @@ typedef struct
     /*消息队列*/
     struct
     {
-        osMessageQueueId_t q_flash_send; 
+
         osMessageQueueId_t q_key_press;
     }msgq;
     // /*事件组*/

@@ -1,13 +1,7 @@
 import { filter, KeymapSession } from "./keymap.mjs";
 
 const el = id => document.getElementById(id);
-const caps = [
-    ["Esc","1","2","3","4","5","6","7","8","9","0","-","=","Backspace","~"],
-    ["Tab","Q","W","E","R","T","Y","U","I","O","P","[","]","\\","Del"],
-    ["Caps","A","S","D","F","G","H","J","K","L",";","'","Enter",null,"Ins"],
-    ["Shift","Z","X","C","V","B","N","M",",",".","/","Shift",null,"↑","终端"],
-    ["Ctrl","Win","Alt",null,null,"Space",null,null,null,"Fn","复制","粘贴","←","↓","→"]
-];
+import { caps } from "./layout.mjs";
 const names = new Map([[0,"禁用"]]);
 function add(first, labels) { labels.forEach((name, i) => names.set(first+i, name)); }
 add(4, Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ"));

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cfox68 · 灯效设置</title>
+  <link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lighting.css">
+  <script type="module" src="./lighting.mjs?rev=ram-2"></script>
+</head>
+<body>
+<header><div class="bar"><strong>cfox68</strong><span>键盘工具</span><nav><a href="./keys.html">键位设置</a>　<a href="./index.html">固件升级</a></nav></div></header>
+<main>
+<h1>灯效设置</h1>
+<div class="actions"><button id="connect">连接键盘</button><strong id="connection" role="status">未连接</strong></div>
+<p id="status" role="status">连接后会读取键盘当前配置。</p>
+<fieldset id="controls">
+<section>
+  <div class="heading"><h2>灯光布局</h2><label><input id="multi" type="checkbox"> 多选轴灯</label></div>
+  <div class="actions" role="group" aria-label="灯光开关">
+    <button id="all-off">关闭全部灯光</button><button id="all-on">开启全部灯光</button>
+    <label><input type="checkbox" id="axis-on"> 轴灯开启</label>
+    <label><input type="checkbox" id="base-on"> 底灯开启</label>
+  </div>
+  <div class="actions" id="targets"><button data-target="all">全部灯</button><button data-target="axis">轴灯组</button><button data-target="base">底灯组</button></div>
+  <div class="board-scroll"><div id="board" aria-label="物理轴灯"></div></div>
+  <div id="under" aria-label="底灯颜色预览"></div>
+  <div class="actions"><button id="inherit">所选键跟随组色</button><button id="clear">清除全部逐键颜色</button></div>
+</section>
+<section class="color-section">
+  <div class="heading"><h2 id="scope">全部灯</h2><span id="swatch"></span></div>
+  <div id="group-settings" class="actions">
+    <label>模式 <select id="mode"><option value="" disabled>混合</option><option value="1">常亮</option><option value="0">呼吸</option><option id="press" value="2">按下亮</option></select></label>
+  </div>
+  <div class="picker-grid">
+    <div><div id="wheel" tabindex="0" role="group" aria-label="色盘，左右键调色相，上下键调饱和度">
+      <canvas width="220" height="220"></canvas><i id="marker"></i></div>
+      <label class="value">灯光亮度 <input id="value" type="range" min="0" max="100" value="100"><output id="vnum"></output></label>
+      <p class="hint">100% 对应键盘固件允许的最高输出。调低亮度时，色盘仍显示完整色彩。</p>
+    </div>
+    <div><div id="channels"></div>
+      <div class="actions"><label>HEX <input id="hex" maxlength="7" size="8" spellcheck="false" aria-label="十六进制颜色"></label><button id="drop">屏幕取色</button></div>
+      <p id="color-note" class="hint"></p>
+    </div>
+  </div>
+</section>
+</fieldset>
+<div class="actions"><button id="ram" disabled>应用到 RAM</button><button id="save" class="primary" disabled>保存到 Flash</button><button id="undo">撤销本次预览</button></div>
+</main></body></html>

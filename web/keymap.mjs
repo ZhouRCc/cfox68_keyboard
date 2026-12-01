@@ -20,26 +20,31 @@ export class KeymapSession {
         const deadline = Date.now() + 8000;
         // Flash 任务完成后才回复成功，轮询期间不会重复提交写入命令。
         do {
-            const view = await this.device.receiveFeatureReport(0);
+            let view = await this.device.receiveFeatureReport(0);
+            // 部分 HID 返回值在 40 字节配置报告前保留了编号 0。
+            if (view.byteLength === 41 && view.getUint8(0) === 0)
+                view = new DataView(view.buffer, view.byteOffset + 1, 40);
             const reply = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-            if (reply.length !== 40) throw new Error("配置报告长度不匹配");
+            if (reply.length !== 40) throw new Error(`配置报告长度不匹配（收到 ${reply.length} 字节，预期 40 字节）`);
             if (reply[0] === op && reply[1] === packet[1] && reply[3] === line &&
                 view.getUint32(4, true) === token && reply[2] !== 1) {
                 if (reply[2] !== 0)
-                    throw new Error(({2:"键值或编辑会话无效",3:"两层键位尚未传输完整",4:"Flash 保存失败"})[reply[2]] || "未知配置错误");
+                    throw new Error(({2:"键值或编辑会话无效",3:"两层键位尚未传输完整",4:"Flash 保存失败",5:"灯效会话已改变，请重新连接并读取键盘"})[reply[2]] || "未知配置错误");
                 return reply.slice(8);
             }
             await delay(15);
         } while (Date.now() < deadline);
-        throw new Error("等待键盘应答超时，请重新连接并读取键位");
+        throw new Error("等待键盘配置应答超时，请重新连接键盘");
     }
 
     async open() {
         await this.device.open();
         try {
             const data = await this.command(info);
+            this.lightingVersion = data[8];
             if (!data.slice(0, 8).every((v, i) => v === [67,70,54,56,1,2,5,15][i]))
                 throw new Error("设备型号、布局或协议版本不匹配");
+            return data;
         } catch (err) {
             await this.device.close().catch(() => {});
             throw err;

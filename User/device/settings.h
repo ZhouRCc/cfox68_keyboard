@@ -15,7 +15,7 @@ typedef struct {
     uint8_t modifiers;  // 标准 HID 修饰位，可同时选择 Ctrl、Alt 等
 } key_binding_t;
 typedef key_binding_t keymap_t[KEYMAP_LAYERS][MATRIX_ROWS][MATRIX_COLS];
-typedef enum { SETTINGS_LIGHT, SETTINGS_KEYS } settings_type_t;
+typedef enum { SETTINGS_LIGHT, SETTINGS_KEYS, SETTINGS_RGB, SETTINGS_RGB_RELATIVE, SETTINGS_COUNT } settings_type_t;
 
 void Settings_Init(void);
 bool Settings_Read(settings_type_t type, void *data);
