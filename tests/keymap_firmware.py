@@ -226,7 +226,7 @@ def draw(): call("_ZN6WS28126wsLoopEv",symbols["rgb"])
 def finish_frame(): call("HAL_TIM_PWM_PulseFinishedCallback",symbols["htim2"])
 draw()
 first = colors(frames[-1][1])
-assert first[0] == 0x003018 and first[1] == 0x201030 and first[-1] == 0x0c0612
+assert first[0] == 0x00300a and first[1] == 0x130430 and first[-1] == 0x070212
 live[2:5] = bytes([0,255,0])
 assert send_lights(live,19) == 0
 draw()
@@ -245,6 +245,19 @@ assert send_lights(live,19) == 0
 draw()
 assert colors(frames[-1][1]) == [0x202020]*74
 finish_frame()
+
+# 解码真正的 GRB 帧。纯色和等比例混色应保留原输出；
+# 中间强度按 sRGB 光强混合，滑条调暗仍要单调，所有通道受同一热上限约束。
+for color, grb in [
+    ("ff0000",0x003000), ("00ff00",0x300000), ("0000ff",0x000030),
+    ("ffff00",0x303000), ("ff00ff",0x003030), ("4080ff",0x0a0230),
+    ("8000ff",0x000a30), ("808080",0x101010), ("000000",0),
+]:
+    live[2:5] = live[7:10] = live[19:22] = bytes.fromhex(color)
+    assert send_lights(live,19) == 0
+    draw()
+    assert colors(frames[-1][1]) == [grb]*74, color
+    finish_frame()
 
 # 已排队的实体快捷键保存的是自己的快照；试色不延长或污染这次保存。
 call("Lighting_Hotkeys",1,100)
